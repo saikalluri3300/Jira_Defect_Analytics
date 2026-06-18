@@ -159,8 +159,10 @@ function normalize(issue, names) {
     const raw = f[fid];
     if (raw == null || (Array.isArray(raw) && raw.length === 0) || raw === '') continue;
     const label = FRIENDLY[fid] || names[fid] || fid;
-    // Project: prefer the short key (AALDI/MPDI) over the long display name.
-    out[label] = fid === 'project' ? (raw.key || val(raw)) : val(raw);
+    // Project: show "Full Name (KEY)", e.g. "ITMP Australia ... (AALDI)".
+    out[label] = fid === 'project'
+      ? (raw.name && raw.key ? `${raw.name} (${raw.key})` : (raw.key || raw.name || val(raw)))
+      : val(raw);
   }
   return out;
 }
