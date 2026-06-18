@@ -1,0 +1,21 @@
+# Secrets / config — never commit
+.env
+.env.*
+!.env.example
+
+# Local runtime artifacts
+*.log
+bulk_edit_audit.log
+
+# Editor / OS / tooling
+.claude/
+.vscode/
+.idea/
+node_modules/
+*.tmp
+Thumbs.db
+.DS_Store
+
+# OneDrive / Windows "Copy" artifacts
+* - Copy.*
+*- Copy.*

@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jira Defect Analytics</title>
+<style>
+  :root{
+    --bg:#f4f6f9; --panel:#ffffff; --ink:#1c2733; --muted:#6b7a8d;
+    --line:#e3e8ef; --accent:#003781; --accent2:#0073cf; --good:#1f9d6b;
+    --warn:#d97706; --bad:#d4351c; --chip:#eef3fa;
+    --shadow:0 1px 3px rgba(16,38,73,.08),0 1px 2px rgba(16,38,73,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Segoe UI',system-ui,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+  header.top{background:var(--accent);color:#fff;padding:14px 22px;display:flex;align-items:center;gap:14px}
+  header.top h1{font-size:18px;margin:0;font-weight:600}
+  header.top .sub{font-size:12px;opacity:.8;margin-left:2px}
+  header.top .badge{margin-left:auto;font-size:11px;background:rgba(255,255,255,.15);padding:4px 10px;border-radius:20px}
+  .wrap{display:flex;min-height:calc(100vh - 52px)}
+  aside{width:280px;flex:0 0 280px;background:var(--panel);border-right:1px solid var(--line);padding:16px;overflow-y:auto;max-height:calc(100vh - 52px)}
+  main{flex:1;padding:20px 24px;overflow-y:auto;max-height:calc(100vh - 52px)}
+  h2{font-size:15px;margin:0 0 10px}
+  h3{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 8px}
+
+  /* Drop zone */
+  #drop{border:2px dashed var(--accent2);border-radius:12px;padding:46px 20px;text-align:center;background:#fff;cursor:pointer;transition:.15s;margin:40px auto;max-width:640px}
+  #drop.hover{background:#eaf3fc;border-color:var(--accent)}
+  #drop .big{font-size:17px;font-weight:600;color:var(--accent)}
+  #drop .small{color:var(--muted);margin-top:8px;font-size:13px}
+  .hint{max-width:640px;margin:0 auto;color:var(--muted);font-size:12.5px;line-height:1.6}
+  .hint code{background:var(--chip);padding:1px 5px;border-radius:4px;color:var(--accent)}
+
+  /* KPI cards */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;box-shadow:var(--shadow)}
+  .kpi .v{font-size:26px;font-weight:700;color:var(--accent)}
+  .kpi .l{font-size:12px;color:var(--muted);margin-top:2px}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:18px;box-shadow:var(--shadow)}
+  .row{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  label.fld{font-size:12px;color:var(--muted);display:block;margin-bottom:4px}
+  select,input[type=text]{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);min-width:140px}
+  select:focus,input:focus{outline:2px solid var(--accent2);outline-offset:-1px}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ink);padding:7px 13px;border-radius:7px}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button.ghost{background:transparent}
+  button:hover{filter:brightness(.97)}
+
+  /* Tabs */
+  .tabs{display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+  .tabs button{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:9px 14px;font-weight:600}
+  .tabs button.active{color:var(--accent);border-bottom-color:var(--accent)}
+
+  /* Tables */
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;cursor:pointer;user-select:none}
+  tbody tr:hover{background:#f8fafc}
+  .num{text-align:right;font-variant-numeric:tabular-nums}
+  .bar{height:9px;border-radius:5px;background:var(--accent2);display:inline-block;vertical-align:middle}
+  .barcell{min-width:120px}
+  .pct{color:var(--muted);font-size:11.5px;margin-left:6px}
+
+  /* Filters sidebar */
+  .fgroup{border:1px solid var(--line);border-radius:8px;margin-bottom:10px;overflow:hidden}
+  .fgroup>summary{padding:8px 10px;cursor:pointer;font-weight:600;font-size:12.5px;list-style:none;display:flex;justify-content:space-between;align-items:center;background:#fafbfd}
+  .fgroup>summary::-webkit-details-marker{display:none}
+  .fgroup .opt-search{width:calc(100% - 20px);margin:6px 10px 2px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:12px}
+  .fgroup .opt-search:focus{outline:2px solid var(--accent2);outline-offset:-1px}
+  .fgroup .opts{max-height:200px;overflow-y:auto;padding:6px 10px}
+  .fgroup .opts label{display:flex;align-items:center;gap:7px;padding:3px 0;font-size:12.5px;cursor:pointer}
+  .fgroup .opts label .c{margin-left:auto;color:var(--muted);font-size:11px}
+  .activeflag{width:7px;height:7px;border-radius:50%;background:var(--good);display:inline-block}
+  .chip{display:inline-flex;align-items:center;gap:6px;background:var(--chip);color:var(--accent);border-radius:14px;padding:3px 10px;font-size:12px;margin:2px 4px 2px 0}
+  .chip b{font-weight:600}
+  .chip span{cursor:pointer;font-weight:700}
+
+  /* stacked monthly chart */
+  .chart{display:flex;align-items:flex-end;gap:6px;height:240px;padding:8px 4px;overflow-x:auto;border-bottom:1px solid var(--line)}
+  .col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-width:34px;flex:1}
+  .stack{width:26px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 0 0;overflow:hidden}
+  .seg{width:100%}
+  .col .lbl{font-size:10.5px;color:var(--muted);margin-top:6px;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
+  .col .tot{font-size:11px;font-weight:600;margin-bottom:3px}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;font-size:12px}
+  .legend .li{display:flex;align-items:center;gap:5px}
+  .legend .sw{width:11px;height:11px;border-radius:3px}
+
+  .pivot td.cell{text-align:right;font-variant-numeric:tabular-nums}
+  .empty{color:var(--muted);text-align:center;padding:50px}
+  .key-link{color:var(--accent2);text-decoration:none;font-weight:600}
+  .key-link:hover{text-decoration:underline}
+  .muted{color:var(--muted)}
+  .small{font-size:12px}
+  footer{padding:10px 22px;font-size:11px;color:var(--muted);text-align:center;border-top:1px solid var(--line);background:var(--panel)}
+  .note{background:#fff8e6;border:1px solid #f0d98a;color:#7a5b00;padding:7px 11px;border-radius:7px;font-size:12px;margin:8px 0}
+  textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:7px;padding:8px;min-height:70px;resize:vertical}
+
+  /* selection bar + bulk edit */
+  .selbar{display:flex;align-items:center;gap:10px;margin-top:12px;padding:9px 12px;background:#eaf3fc;border:1px solid #bcdcfa;border-radius:8px;font-size:13px}
+  .chk{width:15px;height:15px;cursor:pointer}
+  .overlay{position:fixed;inset:0;background:rgba(16,30,55,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+  .modal{background:#fff;border-radius:12px;padding:20px 22px;width:520px;max-width:94vw;max-height:90vh;overflow-y:auto;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+  .radio{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+  .preview-row{padding:3px 0;border-bottom:1px dashed var(--line);font-family:Consolas,monospace;font-size:12px}
+  .res-ok{color:var(--good)} .res-bad{color:var(--bad)}
+  .resitem{padding:3px 0;font-family:Consolas,monospace;font-size:12px;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Jira Defect Analytics</h1>
+  <span class="sub">local browser tool — no data leaves this machine</span>
+  <span class="badge">Internal Use Only</span>
+</header>
+
+<div id="loader">
+  <div style="padding:20px 24px">
+    <div id="livePanel" class="panel" style="display:none;max-width:760px;margin:30px auto 16px">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">🔗 Live Jira connection</h2>
+        <span id="liveStatus" class="small muted"></span>
+      </div>
+      <label class="fld" style="margin-top:12px">JQL (edit to change what loads)</label>
+      <textarea id="jql" style="min-height:64px;font-family:Consolas,monospace"></textarea>
+      <div class="row" style="margin-top:10px;gap:8px">
+        <button class="primary" id="runJql">↻ Load from Jira</button>
+        <button class="ghost" id="resetJql">Reset to default</button>
+        <span id="jqlMsg" class="small muted" style="margin-left:auto"></span>
+      </div>
+    </div>
+    <div id="liveDivider" style="display:none;text-align:center;color:var(--muted);font-size:12px;margin:6px 0">— or load a file manually —</div>
+
+    <div id="drop">
+      <div class="big">⬆ Drop your Jira export here, or click to browse</div>
+      <div class="small">Accepts a Jira <b>CSV export</b> (recommended) — or a JSON array.</div>
+      <input type="file" id="file" accept=".csv,.json,.txt" style="display:none">
+    </div>
+    <div class="hint">
+      <p><b>How to get the file from Jira:</b> run a filter such as
+      <code>project in (PROJ1, PROJ2) AND issuetype = Bug</code>, open the issue list,
+      then <b>Export → Export Excel CSV (all fields)</b> (or current fields). Save and drop it above.</p>
+      <p>The tool auto-detects columns. It works best when your export includes
+      <b>Created, Project, Issue Type, Priority, Status, Resolution, Labels</b> and any custom field such as
+      <b>OE Release</b>. Multi-value fields (Labels, Components) are handled automatically.</p>
+    </div>
+  </div>
+</div>
+
+<div class="wrap" id="app" style="display:none">
+  <aside>
+    <h2>Filters</h2>
+    <div class="row" style="gap:8px;margin-bottom:10px">
+      <div style="flex:1">
+        <label class="fld">Month from</label>
+        <select id="monthFrom" style="width:100%"></select>
+      </div>
+      <div style="flex:1">
+        <label class="fld">Month to</label>
+        <select id="monthTo" style="width:100%"></select>
+      </div>
+    </div>
+    <div id="filterGroups"></div>
+    <button class="ghost" id="clearFilters" style="width:100%;margin-top:8px">Clear all filters</button>
+
+    <h3>Team mapping (optional)</h3>
+    <div class="small muted" style="margin-bottom:6px">Map labels → team, one per line as <code>label=Team</code>. Unmapped labels become their own team.</div>
+    <textarea id="teamMap" placeholder="label-one=Team One&#10;label-two=Team Two&#10;label-three=Team Three"></textarea>
+    <button class="ghost" id="applyTeam" style="width:100%;margin-top:6px">Apply team mapping</button>
+
+    <h3>Jira link (optional)</h3>
+    <input type="text" id="baseUrl" placeholder="https://your-jira-host/browse/" style="width:100%">
+  </aside>
+
+  <main>
+    <div class="row" style="justify-content:space-between;margin-bottom:14px">
+      <div id="activeChips"></div>
+      <div class="row" style="gap:8px">
+        <button id="refreshLive" class="primary" style="display:none">↻ Refresh from Jira</button>
+        <button id="reload">Load different file</button>
+      </div>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="tabs" id="tabs">
+      <button data-tab="overview" class="active">Overview</button>
+      <button data-tab="breakdown">Breakdown</button>
+      <button data-tab="crosstab">Cross-tab</button>
+      <button data-tab="details">Details</button>
+    </div>
+
+    <!-- OVERVIEW -->
+    <section id="tab-overview">
+      <div class="panel">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">Defects created per month</h2>
+          <div>
+            <label class="fld" style="display:inline">Break down by</label>
+            <select id="trendDim"></select>
+          </div>
+        </div>
+        <div class="chart" id="trendChart"></div>
+        <div class="legend" id="trendLegend"></div>
+      </div>
+      <div class="row" style="gap:18px;align-items:flex-start">
+        <div class="panel" style="flex:1;min-width:300px"><h2>Top by Project</h2><div id="ovProject"></div></div>
+        <div class="panel" style="flex:1;min-width:300px"><h2>Top by Team (labels)</h2><div id="ovTeam"></div></div>
+      </div>
+      <div class="row" style="gap:18px;align-items:flex-start">
+        <div class="panel" style="flex:1;min-width:300px"><h2>By Status</h2><div id="ovStatus"></div></div>
+        <div class="panel" style="flex:1;min-width:300px"><h2>By Priority</h2><div id="ovPriority"></div></div>
+      </div>
+    </section>
+
+    <!-- BREAKDOWN -->
+    <section id="tab-breakdown" style="display:none">
+      <div class="panel">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <label class="fld">Group by</label>
+            <select id="groupDim"></select>
+          </div>
+          <button id="exportGroup">⬇ Export this table (CSV)</button>
+        </div>
+        <div id="multiNote"></div>
+        <div id="groupTable" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <!-- CROSSTAB -->
+    <section id="tab-crosstab" style="display:none">
+      <div class="panel">
+        <div class="row">
+          <div><label class="fld">Rows</label><select id="rowDim"></select></div>
+          <div><label class="fld">Columns</label><select id="colDim"></select></div>
+          <button id="exportPivot" style="margin-left:auto">⬇ Export matrix (CSV)</button>
+        </div>
+        <div id="pivotTable" style="margin-top:14px;overflow-x:auto"></div>
+      </div>
+    </section>
+
+    <!-- DETAILS -->
+    <section id="tab-details" style="display:none">
+      <div class="panel">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">Matching defects (<span id="detCount">0</span>)</h2>
+          <div class="row" style="gap:8px">
+            <input type="text" id="search" placeholder="Search summary / key…">
+            <button id="exportDetails">⬇ Export (CSV)</button>
+          </div>
+        </div>
+        <div id="selBar" class="selbar" style="display:none">
+          <span><b id="selCount">0</b> selected</span>
+          <button class="ghost" id="selAll">Select all matching (<span id="selAllN">0</span>)</button>
+          <button class="ghost" id="selNone">Clear selection</button>
+          <button class="primary" id="bulkEditBtn" style="margin-left:auto">✎ Bulk edit selected</button>
+        </div>
+        <div style="overflow-x:auto;margin-top:10px"><div id="detailsTable"></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ===== Bulk-edit modal ===== -->
+<div id="editOverlay" class="overlay" style="display:none">
+  <div class="modal">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <h2 style="margin:0">✎ Bulk edit <span id="editN">0</span> defect(s)</h2>
+      <button class="ghost" id="editClose">✕</button>
+    </div>
+    <div class="note" style="margin-top:10px">This writes to <b>live Jira</b> under the configured token. Changes are real and immediate. A local audit log (<code>bulk_edit_audit.log</code>) records every change.</div>
+
+    <label class="fld" style="margin-top:10px">Field to edit</label>
+    <select id="editField" style="width:100%">
+      <option value="labels">Labels</option>
+      <option value="priority">Priority</option>
+      <option value="status">Status (workflow transition)</option>
+      <option value="fixVersions">Fix Version/s</option>
+      <option value="oeRelease">OE Release</option>
+      <option value="assignedTeam">Assigned Team</option>
+      <option value="productArea">Product Area</option>
+      <option value="assignee">Assignee</option>
+    </select>
+
+    <!-- per-field controls -->
+    <div id="ctl-mode" style="margin-top:12px">
+      <label class="fld">Mode</label>
+      <div class="row" style="gap:14px">
+        <label class="radio"><input type="radio" name="editOp" value="add" checked> Add</label>
+        <label class="radio"><input type="radio" name="editOp" value="remove"> Remove</label>
+        <label class="radio"><input type="radio" name="editOp" value="replace"> Replace all</label>
+      </div>
+    </div>
+
+    <div id="ctl-value" style="margin-top:12px">
+      <label class="fld" id="valLabel">Value(s)</label>
+      <input type="text" id="editValueText" style="width:100%" placeholder="comma or newline separated">
+      <select id="editValueSelect" style="width:100%;display:none"></select>
+      <div class="small muted" id="valHint" style="margin-top:5px"></div>
+    </div>
+
+    <div id="editPreview" class="small" style="margin-top:14px"></div>
+    <div id="editResult" style="margin-top:12px"></div>
+
+    <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+      <button class="ghost" id="editCancel">Cancel</button>
+      <button class="primary" id="editApply">Apply to <span id="applyN">0</span> defect(s)</button>
+    </div>
+  </div>
+</div>
+
+<footer>Jira Defect Analytics · processed entirely in your browser · Strictly Confidential · Internal Use Only</footer>
+
+<script>
+"use strict";
+/* ----------------------------- state ----------------------------- */
+const S = {
+  records: [],         // array of objects {field: value | [values], __date, __month, __monthLabel}
+  fields: [],          // [{name, label, isMulti, type, distinct}]
+  dims: [],            // groupable dimension names (incl synthetic)
+  createdField: null,
+  keyField: null,
+  summaryField: null,
+  filters: {},         // fieldName -> Set(values)
+  monthFrom: null, monthTo: null,
+  months: [],          // sorted month keys
+  teamMap: {},
+  sort: {col:'count', dir:-1},
+  selected: new Set()  // selected issue keys for bulk edit
+};
+const MON = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+const MONL = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const PALETTE = ['#003781','#0073cf','#1f9d6b','#d97706','#9333ea','#d4351c','#0891b2','#65a30d','#db2777','#475569','#ca8a04','#2563eb','#059669','#dc2626','#7c3aed'];
+
+/* ----------------------------- CSV parser ----------------------------- */
+// Handles quoted fields, embedded commas/newlines, "" escapes. Returns {header, data}.
+function parseCSV(text){
+  text = text.replace(/^﻿/, '');               // strip BOM
+  const rows = []; let row = []; let field = ''; let i = 0; let inQ = false;
+  const n = text.length;
+  while(i < n){
+    const c = text[i];
+    if(inQ){
+      if(c === '"'){
+        if(text[i+1] === '"'){ field += '"'; i += 2; continue; }
+        inQ = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if(c === '"'){ inQ = true; i++; continue; }
+    if(c === ','){ row.push(field); field = ''; i++; continue; }
+    if(c === '\r'){ i++; continue; }
+    if(c === '\n'){ row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+    field += c; i++;
+  }
+  if(field.length || row.length){ row.push(field); rows.push(row); }
+  const header = rows.shift() || [];
+  // drop fully-empty trailing rows
+  const data = rows.filter(r => r.some(v => v !== '' && v != null));
+  return {header, data};
+}
+
+/* ----------------------------- date parsing ----------------------------- */
+function parseDate(s){
+  if(!s) return null;
+  s = String(s).trim();
+  // dd/Mon/yy[yy]  e.g. 18/Jun/26 7:50 AM
+  let m = s.match(/^(\d{1,2})\/([A-Za-z]{3})\/(\d{2,4})/);
+  if(m){
+    let y = +m[3]; if(y < 100) y += 2000;
+    const mo = MON[m[2].toLowerCase()];
+    if(mo != null) return new Date(y, mo, +m[1]);
+  }
+  // dd/mm/yyyy or dd-mm-yyyy
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if(m) return new Date(+m[3], +m[2]-1, +m[1]);
+  // ISO yyyy-mm-dd
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(m) return new Date(+m[1], +m[2]-1, +m[3]);
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+function monthKey(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
+function monthLabel(key){ const [y,mo] = key.split('-'); return MONL[+mo-1] + ' ' + y; }
+
+/* ----------------------------- field detection ----------------------------- */
+const TEXT_RE = /summary|description|comment|^issue id$|^id$|url|attachment|epic link|parent|estimate|time spent|σ|watchers|votes|^updated|^resolved|^due|last viewed|environment|log work/i;
+const MULTI_NAMES = /^(labels?|components?|component\/s|fix version\/s|affects version\/s|sprint|fixversion|linked issues)$/i;
+const cleanName = n => n.replace(/^Custom field \(/,'').replace(/\)$/,'').trim();
+
+function buildModel(parsed){
+  const {header, data} = parsed;
+  // group duplicate headers -> name => [colIndexes]
+  const cols = {};
+  header.forEach((h,idx)=>{
+    const name = cleanName(h);
+    (cols[name] = cols[name] || []).push(idx);
+  });
+  const names = Object.keys(cols);
+
+  // locate created / key / summary
+  S.createdField = names.find(n=>/^created$/i.test(n)) || names.find(n=>/created/i.test(n)) || null;
+  S.keyField     = names.find(n=>/^issue key$/i.test(n)) || names.find(n=>/^key$/i.test(n)) || null;
+  S.summaryField = names.find(n=>/^summary$/i.test(n)) || null;
+
+  // build records
+  S.records = data.map(r=>{
+    const rec = {};
+    names.forEach(name=>{
+      const idxs = cols[name];
+      if(idxs.length > 1){
+        let vals = idxs.map(i=>(r[i]||'').trim()).filter(Boolean);
+        rec[name] = vals;
+      } else {
+        rec[name] = (r[idxs[0]]||'').trim();
+      }
+    });
+    // split single-column labels on whitespace (Jira labels can't contain spaces)
+    if(MULTI_NAMES.test('Labels') && rec['Labels'] && !Array.isArray(rec['Labels'])){
+      rec['Labels'] = rec['Labels'].split(/\s+/).filter(Boolean);
+    }
+    // date
+    if(S.createdField){
+      const d = parseDate(Array.isArray(rec[S.createdField])?rec[S.createdField][0]:rec[S.createdField]);
+      if(d){ rec.__date = d; rec.__month = monthKey(d); }
+    }
+    return rec;
+  });
+
+  // field metadata + distinct counts
+  const N = S.records.length;
+  S.fields = names.map(name=>{
+    const isMulti = cols[name].length > 1 || MULTI_NAMES.test(name);
+    const set = new Set();
+    let filled = 0;
+    S.records.forEach(rec=>{
+      const vs = rawValues(rec, name);
+      if(vs.length) filled++;
+      vs.forEach(v=>set.add(v));
+    });
+    return {name, label:name, isMulti, distinct:set.size, filled};
+  });
+
+  // choose groupable dimensions
+  const groupable = S.fields.filter(f=>{
+    if(f.name === S.createdField) return false;
+    if(TEXT_RE.test(f.name)) return false;
+    if(f.distinct === 0) return false;
+    if(f.isMulti) return true;
+    return f.distinct <= Math.min(200, Math.max(40, N*0.7));
+  }).map(f=>f.name);
+
+  // synthetic dims first
+  S.dims = [];
+  if(S.createdField){ S.dims.push('__month','__year'); }
+  if(hasLabels()) S.dims.push('__team');
+  S.dims.push(...groupable);
+
+  // months
+  const ms = new Set();
+  S.records.forEach(r=>{ if(r.__month) ms.add(r.__month); });
+  S.months = [...ms].sort();
+  S.monthFrom = S.months[0]; S.monthTo = S.months[S.months.length-1];
+
+  applyTeamMap();
+}
+
+function hasLabels(){ return S.fields.some(f=>/^labels?$/i.test(f.name)); }
+function labelsField(){ const f = S.fields.find(f=>/^labels?$/i.test(f.name)); return f?f.name:null; }
+
+/* raw (unmapped) values for a real field */
+function rawValues(rec, name){
+  const v = rec[name];
+  if(v == null || v === '') return [];
+  if(Array.isArray(v)) return v.filter(x=>x!=='' && x!=null);
+  return [String(v)];
+}
+
+/* values for any dimension incl synthetic */
+function dimLabel(dim){
+  if(dim === '__month') return 'Created Month';
+  if(dim === '__year') return 'Created Year';
+  if(dim === '__team') return 'Team (from labels)';
+  return dim;
+}
+function dimIsMulti(dim){
+  if(dim === '__team') return true;
+  if(dim === '__month' || dim === '__year') return false;
+  const f = S.fields.find(f=>f.name===dim);
+  return f ? f.isMulti : false;
+}
+function valuesFor(rec, dim){
+  if(dim === '__month') return rec.__month ? [rec.__month] : [];
+  if(dim === '__year') return rec.__date ? [String(rec.__date.getFullYear())] : [];
+  if(dim === '__team') return rec.__team || [];
+  return rawValues(rec, dim);
+}
+
+/* ----------------------------- team mapping ----------------------------- */
+function applyTeamMap(){
+  const lf = labelsField();
+  S.records.forEach(rec=>{
+    const labels = lf ? rawValues(rec, lf) : [];
+    if(!labels.length){ rec.__team = ['(no label)']; return; }
+    const teams = new Set();
+    labels.forEach(l=>{
+      const mapped = S.teamMap[l.toLowerCase()];
+      teams.add(mapped || l);
+    });
+    rec.__team = [...teams];
+  });
+}
+
+/* ----------------------------- filtering ----------------------------- */
+function getFiltered(){
+  return S.records.filter(rec=>{
+    // month range
+    if(rec.__month){
+      if(S.monthFrom && rec.__month < S.monthFrom) return false;
+      if(S.monthTo && rec.__month > S.monthTo) return false;
+    }
+    // dimension filters (AND across dims, OR within a dim)
+    for(const dim in S.filters){
+      const sel = S.filters[dim];
+      if(!sel || !sel.size) continue;
+      const vs = valuesFor(rec, dim);
+      const hit = vs.some(v=>sel.has(v));
+      if(!hit) return false;
+    }
+    return true;
+  });
+}
+
+/* aggregate count by dimension (multi-value safe) */
+function aggregate(records, dim){
+  const m = new Map();
+  records.forEach(rec=>{
+    let vs = valuesFor(rec, dim);
+    if(!vs.length) vs = ['(blank)'];
+    vs.forEach(v=>m.set(v, (m.get(v)||0)+1));
+  });
+  return [...m.entries()].sort((a,b)=>b[1]-a[1]);
+}
+
+/* ----------------------------- rendering ----------------------------- */
+function colorFor(i){ return PALETTE[i % PALETTE.length]; }
+
+function renderAll(){
+  renderKPIs();
+  renderChips();
+  renderTrend();
+  renderMini('ovProject', pickDim(['Project','Project name','Project key']) || '__month');
+  renderMini('ovTeam', '__team');
+  renderMini('ovStatus', pickDim(['Status']));
+  renderMini('ovPriority', pickDim(['Priority']));
+  renderBreakdown();
+  renderPivot();
+  renderDetails();
+}
+function pickDim(cands){
+  for(const c of cands){ if(S.dims.includes(c)) return c; }
+  return null;
+}
+
+function renderKPIs(){
+  const recs = getFiltered();
+  const now = new Date();
+  const curKey = monthKey(now);
+  const thisMonth = recs.filter(r=>r.__month===curKey).length;
+  const monthsInView = new Set(recs.map(r=>r.__month).filter(Boolean));
+  const avg = monthsInView.size ? (recs.length / monthsInView.size) : 0;
+  const teams = new Set(); recs.forEach(r=>(r.__team||[]).forEach(t=>teams.add(t)));
+  const projDim = pickDim(['Project','Project name','Project key']);
+  const projects = new Set(); if(projDim) recs.forEach(r=>valuesFor(r,projDim).forEach(p=>projects.add(p)));
+  const resField = S.fields.find(f=>/^resolution$/i.test(f.name));
+  let unresolved = recs.length;
+  if(resField){ unresolved = recs.filter(r=>{const v=rawValues(r,resField.name); return !v.length || /unresolved/i.test(v[0]||'');}).length; }
+  const cards = [
+    ['Total defects', recs.length.toLocaleString()],
+    ['This month ('+MONL[now.getMonth()]+' '+now.getFullYear()+')', thisMonth.toLocaleString()],
+    ['Avg / month', avg.toFixed(1)],
+    ['Months in view', monthsInView.size],
+    ['Teams', teams.size],
+    ['Projects', projects.size],
+  ];
+  if(resField) cards.push(['Unresolved', unresolved.toLocaleString()]);
+  document.getElementById('kpis').innerHTML = cards.map(c=>
+    `<div class="kpi"><div class="v">${c[1]}</div><div class="l">${esc(c[0])}</div></div>`).join('');
+}
+
+function renderChips(){
+  const parts = [];
+  if(S.monthFrom !== S.months[0] || S.monthTo !== S.months[S.months.length-1]){
+    parts.push(`<span class="chip"><b>Period:</b> ${monthLabel(S.monthFrom)} – ${monthLabel(S.monthTo)}</span>`);
+  }
+  for(const dim in S.filters){
+    const sel = S.filters[dim];
+    if(sel && sel.size){
+      parts.push(`<span class="chip"><b>${esc(dimLabel(dim))}:</b> ${[...sel].map(esc).join(', ')} <span data-clear="${esc(dim)}">✕</span></span>`);
+    }
+  }
+  const el = document.getElementById('activeChips');
+  el.innerHTML = parts.length ? parts.join('') : '<span class="muted small">No filters — showing all defects</span>';
+  el.querySelectorAll('[data-clear]').forEach(s=>s.onclick=()=>{ delete S.filters[s.dataset.clear]; refresh(); });
+}
+
+function renderTrend(){
+  const recs = getFiltered();
+  const dim = document.getElementById('trendDim').value;
+  const months = S.months.filter(m=>m>=S.monthFrom && m<=S.monthTo);
+  // top categories of dim
+  const totals = aggregate(recs, dim);
+  const TOPN = 8;
+  const top = totals.slice(0, TOPN).map(x=>x[0]);
+  const useOther = totals.length > TOPN;
+  const cats = useOther ? [...top, 'Other'] : top;
+  // counts[month][cat]
+  const data = {}; months.forEach(m=>data[m]={});
+  recs.forEach(rec=>{
+    if(!rec.__month || rec.__month < S.monthFrom || rec.__month > S.monthTo) return;
+    let vs = valuesFor(rec, dim); if(!vs.length) vs=['(blank)'];
+    vs.forEach(v=>{
+      const cat = top.includes(v) ? v : (useOther ? 'Other' : v);
+      if(!cats.includes(cat)) return;
+      data[rec.__month][cat] = (data[rec.__month][cat]||0)+1;
+    });
+  });
+  const maxTot = Math.max(1, ...months.map(m=>Object.values(data[m]).reduce((a,b)=>a+b,0)));
+  const H = 200;
+  const chart = document.getElementById('trendChart');
+  if(!months.length){ chart.innerHTML = '<div class="empty">No dated records in range</div>'; document.getElementById('trendLegend').innerHTML=''; return; }
+  chart.innerHTML = months.map(m=>{
+    const tot = Object.values(data[m]).reduce((a,b)=>a+b,0);
+    const segs = cats.map((c,i)=>{
+      const v = data[m][c]||0; if(!v) return '';
+      const h = (v/maxTot)*H;
+      return `<div class="seg" style="height:${h}px;background:${colorFor(i)}" title="${esc(c)}: ${v}"></div>`;
+    }).join('');
+    return `<div class="col"><div class="tot">${tot||''}</div><div class="stack" style="height:${(tot/maxTot)*H}px">${segs}</div><div class="lbl">${monthLabel(m)}</div></div>`;
+  }).join('');
+  document.getElementById('trendLegend').innerHTML = cats.map((c,i)=>
+    `<div class="li"><span class="sw" style="background:${colorFor(i)}"></span>${esc(c)}</div>`).join('');
+}
+
+function barTable(containerId, dim, limit){
+  const recs = getFiltered();
+  const agg = aggregate(recs, dim);
+  const max = agg.length ? agg[0][1] : 1;
+  const total = recs.length;
+  const rows = (limit ? agg.slice(0,limit) : agg);
+  const html = `<table><tbody>${rows.map(([k,v])=>`
+    <tr>
+      <td style="cursor:pointer" data-dim="${esc(dim)}" data-val="${esc(k)}">${esc(k)}</td>
+      <td class="barcell"><span class="bar" style="width:${Math.max(4,(v/max)*100)}px"></span><span class="pct">${total?((v/total)*100).toFixed(1):0}%</span></td>
+      <td class="num">${v}</td>
+    </tr>`).join('')}</tbody></table>
+    ${limit && agg.length>limit ? `<div class="small muted" style="margin-top:6px">+${agg.length-limit} more — see Breakdown tab</div>`:''}`;
+  const el = document.getElementById(containerId);
+  el.innerHTML = html;
+  el.querySelectorAll('[data-dim]').forEach(td=>td.onclick=()=>toggleFilter(td.dataset.dim, td.dataset.val));
+}
+function renderMini(id, dim){ if(!dim){document.getElementById(id).innerHTML='<div class="muted small">field not present</div>';return;} barTable(id, dim, 6); }
+
+function renderBreakdown(){
+  const dim = document.getElementById('groupDim').value;
+  const recs = getFiltered();
+  let agg = aggregate(recs, dim);
+  const total = recs.length;
+  const sumCounts = agg.reduce((a,b)=>a+b[1],0);
+  // sort
+  const sc = S.sort;
+  agg.sort((a,b)=> sc.col==='name' ? sc.dir*(''+a[0]).localeCompare(''+b[0]) : sc.dir*(a[1]-b[1]));
+  const max = Math.max(1,...agg.map(x=>x[1]));
+  document.getElementById('multiNote').innerHTML = dimIsMulti(dim)
+    ? `<div class="note">“${esc(dimLabel(dim))}” is multi-value — a defect with several values is counted once per value, so the column total (${sumCounts}) can exceed the ${total} defects in view.</div>` : '';
+  const html = `<table>
+    <thead><tr>
+      <th data-sort="name">${esc(dimLabel(dim))}</th>
+      <th>Share</th>
+      <th class="num" data-sort="count">Count</th>
+    </tr></thead>
+    <tbody>${agg.map(([k,v])=>`<tr>
+      <td style="cursor:pointer" data-dim="${esc(dim)}" data-val="${esc(k)}">${esc(k)}</td>
+      <td class="barcell"><span class="bar" style="width:${Math.max(4,(v/max)*180)}px"></span><span class="pct">${total?((v/total)*100).toFixed(1):0}%</span></td>
+      <td class="num">${v}</td>
+    </tr>`).join('')}
+    <tr style="font-weight:700"><td>Total</td><td></td><td class="num">${dimIsMulti(dim)?sumCounts:total}</td></tr>
+    </tbody></table>`;
+  const el = document.getElementById('groupTable');
+  el.innerHTML = html;
+  el.querySelectorAll('[data-dim]').forEach(td=>td.onclick=()=>toggleFilter(td.dataset.dim, td.dataset.val));
+  el.querySelectorAll('[data-sort]').forEach(th=>th.onclick=()=>{
+    const c = th.dataset.sort;
+    S.sort = {col:c, dir: S.sort.col===c ? -S.sort.dir : (c==='name'?1:-1)};
+    renderBreakdown();
+  });
+}
+
+function renderPivot(){
+  const rd = document.getElementById('rowDim').value;
+  const cd = document.getElementById('colDim').value;
+  const recs = getFiltered();
+  const rowVals = aggregate(recs, rd).map(x=>x[0]);
+  const colAgg = aggregate(recs, cd);
+  const TOPC = 14;
+  const colVals = colAgg.slice(0,TOPC).map(x=>x[0]);
+  const m = {}; rowVals.forEach(r=>m[r]={});
+  const colTot = {}; const rowTot = {};
+  recs.forEach(rec=>{
+    let rs = valuesFor(rec, rd); if(!rs.length) rs=['(blank)'];
+    let cs = valuesFor(rec, cd); if(!cs.length) cs=['(blank)'];
+    rs.forEach(r=>cs.forEach(c=>{
+      const cc = colVals.includes(c)?c:'…';
+      if(!m[r]) m[r]={};
+      m[r][cc]=(m[r][cc]||0)+1;
+      colTot[cc]=(colTot[cc]||0)+1; rowTot[r]=(rowTot[r]||0)+1;
+    }));
+  });
+  const cols = colAgg.length>TOPC ? [...colVals,'…'] : colVals;
+  const maxCell = Math.max(1, ...rowVals.flatMap(r=>cols.map(c=>m[r][c]||0)));
+  const heat = v=>{ if(!v) return ''; const a=0.08+0.6*(v/maxCell); return `background:rgba(0,115,207,${a.toFixed(2)})`; };
+  const html = `<table class="pivot">
+    <thead><tr><th>${esc(dimLabel(rd))} \\ ${esc(dimLabel(cd))}</th>${cols.map(c=>`<th class="num">${esc(c)}</th>`).join('')}<th class="num">Total</th></tr></thead>
+    <tbody>${rowVals.map(r=>`<tr><td>${esc(r)}</td>${cols.map(c=>`<td class="cell" style="${heat(m[r][c]||0)}">${m[r][c]||''}</td>`).join('')}<td class="num"><b>${rowTot[r]||0}</b></td></tr>`).join('')}
+    <tr style="font-weight:700"><td>Total</td>${cols.map(c=>`<td class="num">${colTot[c]||0}</td>`).join('')}<td class="num">${recs.length}</td></tr>
+    </tbody></table>`;
+  document.getElementById('pivotTable').innerHTML = html;
+}
+
+function renderDetails(){
+  let recs = getFiltered();
+  const q = (document.getElementById('search').value||'').toLowerCase();
+  if(q){
+    recs = recs.filter(r=>{
+      const key = S.keyField?(''+rawValues(r,S.keyField)[0]||''):'';
+      const sum = S.summaryField?(''+rawValues(r,S.summaryField)[0]||''):'';
+      return (key+' '+sum).toLowerCase().includes(q);
+    });
+  }
+  document.getElementById('detCount').textContent = recs.length;
+  S.detFiltered = recs; // remember the current filtered+searched set for "select all"
+  const base = (document.getElementById('baseUrl').value||'').trim();
+  const canEdit = LIVE.available && S.keyField;   // bulk edit only with a live backend + keys
+  const keyOf = r => S.keyField ? String(rawValues(r,S.keyField)[0]||'') : '';
+  const cols = [
+    [S.keyField,'Key'], [S.fields.find(f=>/^issue type$/i.test(f.name))?.name,'Type'],
+    [S.summaryField,'Summary'], [pickDim(['Project','Project name']),'Project'],
+    [pickDim(['Priority']),'Priority'], [pickDim(['Status']),'Status'],
+    ['__team','Team'], [S.createdField,'Created']
+  ].filter(c=>c[0]);
+  const view = recs.slice(0,500);
+  const chkHead = canEdit ? `<th style="width:26px"><input type="checkbox" class="chk" id="chkHeader" title="Select all shown"></th>` : '';
+  const html = `<table><thead><tr>${chkHead}${cols.map(c=>`<th>${esc(c[1])}</th>`).join('')}</tr></thead>
+    <tbody>${view.map(r=>{
+      const k = keyOf(r);
+      const chk = canEdit ? `<td><input type="checkbox" class="chk rowchk" data-key="${esc(k)}" ${S.selected.has(k)?'checked':''}></td>` : '';
+      return `<tr>${chk}${cols.map(c=>{
+        let v = c[0]==='__team' ? (r.__team||[]).join(', ') :
+                c[0]===S.createdField ? (r.__date?monthLabel(r.__month).replace(/(\w+) (\d+)/,(_,a,b)=>r.__date.getDate()+' '+a+' '+b):'') :
+                rawValues(r,c[0]).join(', ');
+        if(c[1]==='Key' && base && v){ return `<td><a class="key-link" target="_blank" href="${esc(base.replace(/\/$/,''))}/${esc(v)}">${esc(v)}</a></td>`; }
+        return `<td>${esc(v)}</td>`;
+      }).join('')}</tr>`;
+    }).join('')}</tbody></table>
+    ${recs.length>500?`<div class="small muted" style="margin-top:8px">Showing first 500 of ${recs.length}. Refine filters or export for the full set.</div>`:''}`;
+  const el = document.getElementById('detailsTable');
+  el.innerHTML = html;
+  // wire row checkboxes
+  el.querySelectorAll('.rowchk').forEach(cb=>cb.onchange=()=>{
+    if(cb.checked) S.selected.add(cb.dataset.key); else S.selected.delete(cb.dataset.key);
+    renderSelBar();
+  });
+  const hdr = document.getElementById('chkHeader');
+  if(hdr) hdr.onchange=()=>{
+    view.forEach(r=>{ const k=keyOf(r); if(hdr.checked) S.selected.add(k); else S.selected.delete(k); });
+    renderDetails();
+  };
+  // selection bar visible only when editing is possible
+  document.getElementById('selBar').style.display = canEdit ? 'flex' : 'none';
+  renderSelBar();
+}
+
+function renderSelBar(){
+  const n = S.selected.size;
+  document.getElementById('selCount').textContent = n;
+  document.getElementById('selAllN').textContent = (S.detFiltered||[]).length;
+  document.getElementById('bulkEditBtn').disabled = n===0;
+}
+
+/* ----------------------------- filters UI ----------------------------- */
+function buildFilterUI(){
+  // month selects
+  const mf = document.getElementById('monthFrom'), mt = document.getElementById('monthTo');
+  mf.innerHTML = mt.innerHTML = S.months.map(m=>`<option value="${m}">${monthLabel(m)}</option>`).join('');
+  mf.value = S.monthFrom; mt.value = S.monthTo;
+  mf.onchange = ()=>{ S.monthFrom = mf.value; refresh(); };
+  mt.onchange = ()=>{ S.monthTo = mt.value; refresh(); };
+
+  // filterable dims: skip month (handled by range) and year
+  const dims = S.dims.filter(d=>d!=='__month' && d!=='__year');
+  const cont = document.getElementById('filterGroups');
+  // cache the FULL value list per dim so the search box can reach every value
+  S.dimAgg = {};
+  dims.forEach(dim=>{ S.dimAgg[dim] = aggregate(S.records, dim); });
+  cont.innerHTML = dims.map(dim=>{
+    const total = S.dimAgg[dim].length;
+    const searchBox = total > 8
+      ? `<input type="text" class="opt-search" data-dim="${esc(dim)}" placeholder="Search ${esc(dimLabel(dim))}… (${total})">`
+      : '';
+    return `<details class="fgroup"><summary><span>${esc(dimLabel(dim))}</span><span class="flag" data-flag="${esc(dim)}"></span></summary>
+      ${searchBox}
+      <div class="opts" data-opts="${esc(dim)}"></div>
+    </details>`;
+  }).join('');
+  // initial render of each group's options
+  dims.forEach(dim=>renderGroupOptions(dim, ''));
+  // wire the per-group search inputs
+  cont.querySelectorAll('.opt-search').forEach(inp=>{
+    inp.oninput = ()=>renderGroupOptions(inp.dataset.dim, inp.value);
+    inp.onclick = e=>e.stopPropagation();      // don't toggle the <details> when clicking the box
+    inp.onkeydown = e=>{ if(e.key===' ') e.stopPropagation(); };
+  });
+}
+
+// Render the checkbox list for one filter group, filtered by `query`.
+// Selected values are always shown (pinned on top) even if they don't match.
+function renderGroupOptions(dim, query){
+  const box = document.querySelector(`[data-opts="${CSS.escape(dim)}"]`);
+  if(!box) return;
+  const q = (query||'').toLowerCase().trim();
+  const sel = S.filters[dim] || new Set();
+  const all = S.dimAgg[dim] || [];
+  let matches = q ? all.filter(([v])=>String(v).toLowerCase().includes(q)) : all;
+  const CAP = 300;                              // keep DOM light for huge fields
+  const shown = matches.slice(0, CAP);
+  // ensure selected-but-hidden values still render (so you can un-tick them)
+  const shownVals = new Set(shown.map(x=>x[0]));
+  const extraSel = [...sel].filter(v=>!shownVals.has(v)).map(v=>{
+    const found = all.find(x=>x[0]===v); return [v, found?found[1]:0];
+  });
+  const rows = [...extraSel, ...shown];
+  box.innerHTML = (rows.length
+    ? rows.map(([v,c])=>`<label><input type="checkbox" data-dim="${esc(dim)}" value="${esc(v)}" ${sel.has(v)?'checked':''}><span>${esc(v)}</span><span class="c">${c}</span></label>`).join('')
+    : `<div class="small muted" style="padding:4px 0">No matches</div>`)
+    + (matches.length > CAP ? `<div class="small muted" style="padding:4px 0">+${matches.length-CAP} more — refine search</div>` : '');
+  box.querySelectorAll('input[type=checkbox]').forEach(cb=>cb.onchange=()=>{
+    const d = cb.dataset.dim;
+    S.filters[d] = S.filters[d] || new Set();
+    if(cb.checked) S.filters[d].add(cb.value); else S.filters[d].delete(cb.value);
+    if(!S.filters[d].size) delete S.filters[d];
+    refresh();
+  });
+}
+function syncFilterChecks(){
+  document.querySelectorAll('#filterGroups input[type=checkbox]').forEach(cb=>{
+    cb.checked = S.filters[cb.dataset.dim]?.has(cb.value) || false;
+  });
+  document.querySelectorAll('[data-flag]').forEach(s=>{
+    s.innerHTML = S.filters[s.dataset.flag]?.size ? '<span class="activeflag"></span>' : '';
+  });
+}
+function toggleFilter(dim, val){
+  S.filters[dim] = S.filters[dim] || new Set();
+  if(S.filters[dim].has(val)) S.filters[dim].delete(val); else S.filters[dim].add(val);
+  if(!S.filters[dim].size) delete S.filters[dim];
+  refresh();
+}
+
+/* ----------------------------- dimension dropdowns ----------------------------- */
+function fillDimSelects(){
+  const opts = S.dims.map(d=>`<option value="${esc(d)}">${esc(dimLabel(d))}</option>`).join('');
+  ['trendDim','groupDim','rowDim','colDim'].forEach(id=>document.getElementById(id).innerHTML=opts);
+  document.getElementById('trendDim').value = pickDim(['Project','Project name','Project key']) || S.dims[0];
+  document.getElementById('groupDim').value = pickDim(['Labels','Label']) || '__team';
+  document.getElementById('rowDim').value = '__month';
+  document.getElementById('colDim').value = pickDim(['Project','Project name','Project key']) || S.dims.find(d=>d!=='__month') || S.dims[0];
+}
+
+/* ----------------------------- CSV export ----------------------------- */
+function downloadCSV(filename, rows){
+  const csv = rows.map(r=>r.map(c=>{
+    c = c==null?'':String(c);
+    return /[",\n]/.test(c) ? '"'+c.replace(/"/g,'""')+'"' : c;
+  }).join(',')).join('\n');
+  const blob = new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ----------------------------- util ----------------------------- */
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function refresh(){ syncFilterChecks(); renderAll(); }
+
+/* ----------------------------- tabs ----------------------------- */
+document.getElementById('tabs').onclick = e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active', x===b));
+  ['overview','breakdown','crosstab','details'].forEach(t=>
+    document.getElementById('tab-'+t).style.display = (t===b.dataset.tab?'block':'none'));
+};
+
+/* ----------------------------- wiring ----------------------------- */
+function init(){
+  buildFilterUI();
+  fillDimSelects();
+  ['trendDim'].forEach(id=>document.getElementById(id).onchange=renderTrend);
+  document.getElementById('groupDim').onchange=()=>{S.sort={col:'count',dir:-1};renderBreakdown();};
+  document.getElementById('rowDim').onchange=renderPivot;
+  document.getElementById('colDim').onchange=renderPivot;
+  document.getElementById('search').oninput=renderDetails;
+  document.getElementById('baseUrl').oninput=renderDetails;
+  document.getElementById('clearFilters').onclick=()=>{
+    S.filters={}; S.monthFrom=S.months[0]; S.monthTo=S.months[S.months.length-1];
+    document.getElementById('monthFrom').value=S.monthFrom; document.getElementById('monthTo').value=S.monthTo;
+    refresh();
+  };
+  document.getElementById('applyTeam').onclick=()=>{
+    const txt = document.getElementById('teamMap').value;
+    S.teamMap = {};
+    txt.split(/\n/).forEach(line=>{
+      const m = line.split('='); if(m.length>=2 && m[0].trim()) S.teamMap[m[0].trim().toLowerCase()] = m.slice(1).join('=').trim();
+    });
+    applyTeamMap(); buildFilterUI(); refresh();
+  };
+  document.getElementById('exportGroup').onclick=()=>{
+    const dim = document.getElementById('groupDim').value;
+    const agg = aggregate(getFiltered(), dim);
+    downloadCSV('defects_by_'+dim.replace(/\W+/g,'_')+'.csv',
+      [[dimLabel(dim),'Count'], ...agg.map(([k,v])=>[k,v])]);
+  };
+  document.getElementById('exportPivot').onclick=()=>{
+    const rd=document.getElementById('rowDim').value, cd=document.getElementById('colDim').value;
+    const recs=getFiltered();
+    const rowVals=aggregate(recs,rd).map(x=>x[0]);
+    const colVals=aggregate(recs,cd).map(x=>x[0]);
+    const m={}; rowVals.forEach(r=>m[r]={});
+    recs.forEach(rec=>{let rs=valuesFor(rec,rd);if(!rs.length)rs=['(blank)'];let cs=valuesFor(rec,cd);if(!cs.length)cs=['(blank)'];
+      rs.forEach(r=>cs.forEach(c=>{m[r]=m[r]||{};m[r][c]=(m[r][c]||0)+1;}));});
+    downloadCSV('defects_pivot.csv',
+      [[dimLabel(rd)+' \\ '+dimLabel(cd),...colVals], ...rowVals.map(r=>[r,...colVals.map(c=>m[r][c]||0)])]);
+  };
+  document.getElementById('exportDetails').onclick=()=>{
+    const recs=getFiltered();
+    const cols=[S.keyField,S.summaryField,pickDim(['Project','Project name']),
+      S.fields.find(f=>/^issue type$/i.test(f.name))?.name,pickDim(['Priority']),pickDim(['Status']),
+      labelsField(),S.createdField].filter(Boolean);
+    const header=[...cols.map(cleanName),'Team','Created Month'];
+    const rows=recs.map(r=>[...cols.map(c=>rawValues(r,c).join(' ')), (r.__team||[]).join(' '), r.__month||'']);
+    downloadCSV('defects_filtered.csv',[header,...rows]);
+  };
+  document.getElementById('reload').onclick=()=>{
+    document.getElementById('app').style.display='none';
+    document.getElementById('loader').style.display='block';
+  };
+  renderAll();
+}
+
+function loadText(text, name){
+  try{
+    let parsed;
+    if(/\.json$/i.test(name) || text.trim().startsWith('[') || text.trim().startsWith('{')){
+      const json = JSON.parse(text);
+      const arr = Array.isArray(json) ? json : (json.issues || json.data || []);
+      // flatten {fields:{}} jira api shape if present
+      const recs = arr.map(it=> it.fields ? {key:it.key, ...flattenFields(it.fields)} : it);
+      const header = [...new Set(recs.flatMap(r=>Object.keys(r)))];
+      parsed = {header, data: recs.map(r=>header.map(h=>{
+        const v=r[h]; return Array.isArray(v)?v.join(' '):(v==null?'':typeof v==='object'?JSON.stringify(v):String(v));
+      }))};
+    } else {
+      parsed = parseCSV(text);
+    }
+    if(!parsed.header.length || !parsed.data.length) throw new Error('No rows found');
+    buildModel(parsed);
+    if(!S.records.length) throw new Error('No records parsed');
+    document.getElementById('loader').style.display='none';
+    document.getElementById('app').style.display='flex';
+    init();
+  }catch(err){
+    alert('Could not read this file: '+err.message+'\n\nExpected a Jira CSV export or a JSON array.');
+  }
+}
+function flattenFields(f){
+  const o={};
+  for(const k in f){
+    const v=f[k];
+    if(v==null) o[k]='';
+    else if(typeof v==='object'){ o[k]= v.name||v.value||v.displayName||v.key|| (Array.isArray(v)?v.map(x=>x&&(x.name||x.value)||x).join(' '):''); }
+    else o[k]=v;
+  }
+  return o;
+}
+
+/* ----------------------------- drop zone ----------------------------- */
+const drop = document.getElementById('drop'), fileInput = document.getElementById('file');
+drop.onclick = ()=>fileInput.click();
+fileInput.onchange = ()=>{ if(fileInput.files[0]) readFile(fileInput.files[0]); };
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('hover');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('hover');}));
+drop.addEventListener('drop',e=>{ if(e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
+function readFile(file){
+  const r = new FileReader();
+  r.onload = ()=>loadText(r.result, file.name);
+  r.readAsText(file);
+}
+
+/* ----------------------------- live Jira backend ----------------------------- */
+const LIVE = { available:false, defaultJql:'', lastJql:'' };
+
+async function bootstrap(){
+  try{
+    const cfg = await (await fetch('/api/config')).json();
+    if(cfg && cfg.connected){
+      LIVE.available = true;
+      LIVE.defaultJql = cfg.defaultJql || '';
+      if(cfg.baseUrl) document.getElementById('baseUrl').value = cfg.baseUrl.replace(/\/$/,'') + '/browse/';
+      document.getElementById('livePanel').style.display = 'block';
+      document.getElementById('liveDivider').style.display = 'block';
+      document.getElementById('jql').value = LIVE.defaultJql;
+      document.getElementById('liveStatus').textContent = 'Connected to ' + (cfg.baseUrl||'Jira');
+      document.getElementById('drop').querySelector('.big').textContent =
+        '⬆ …or drop a CSV/JSON export here';
+    }
+  }catch(e){ /* opened as a plain file — file-drop only, no backend */ }
+}
+
+async function loadFromJira(jql){
+  const msg = id => document.getElementById(id);
+  msg('jqlMsg').textContent = 'Loading from Jira…';
+  msg('runJql') && (document.getElementById('runJql').disabled = true);
+  const rl = document.getElementById('refreshLive'); if(rl) rl.disabled = true;
+  try{
+    const res = await fetch('/api/search?jql=' + encodeURIComponent(jql));
+    const data = await res.json();
+    if(!res.ok || data.error) throw new Error(data.error || ('HTTP '+res.status));
+    LIVE.lastJql = data.jql || jql;
+    buildModelFromObjects(data.records);
+    document.getElementById('loader').style.display='none';
+    document.getElementById('app').style.display='flex';
+    if(rl){ rl.style.display='inline-block'; rl.disabled=false; }
+    init();
+    const got = data.returned != null ? data.returned : data.records.length;
+    if(data.truncated){
+      msg('jqlMsg').innerHTML = `<b style="color:var(--bad)">⚠ Loaded ${got.toLocaleString()} of ${data.total.toLocaleString()} — counts are INCOMPLETE.</b> Narrow the JQL (e.g. add a date range) to load the full set.`;
+    } else {
+      msg('jqlMsg').textContent = `Loaded ${got.toLocaleString()} defects in ${data.elapsed}s`;
+    }
+  }catch(err){
+    msg('jqlMsg').textContent = '';
+    alert('Could not load from Jira:\n' + err.message +
+      '\n\nCheck the JQL, your token in .env, and network/VPN.');
+  }finally{
+    if(document.getElementById('runJql')) document.getElementById('runJql').disabled = false;
+    if(rl) rl.disabled = false;
+  }
+}
+
+// Build the model directly from already-structured objects (arrays preserved).
+function buildModelFromObjects(records){
+  const header = [...new Set(records.flatMap(r=>Object.keys(r)))];
+  const data = records.map(r=>header.map(h=>{
+    const v = r[h];
+    return Array.isArray(v) ? v.join(' ') : (v==null?'':String(v));
+  }));
+  // buildModel detects fields from a string view; we restore the original
+  // arrays afterward so multi-value fields (labels, components) stay intact.
+  buildModel({header, data});
+  // Repair multi-value fields that arrived as arrays from the API.
+  S.records.forEach((rec, i)=>{
+    const src = records[i];
+    for(const k in src){ if(Array.isArray(src[k])) rec[k] = src[k]; }
+  });
+  // Recompute distinct/month/team after repair.
+  S.fields.forEach(f=>{
+    const set=new Set(); let filled=0;
+    S.records.forEach(rec=>{ const vs=rawValues(rec,f.name); if(vs.length)filled++; vs.forEach(v=>set.add(v)); });
+    f.distinct=set.size; f.filled=filled;
+  });
+  const ms=new Set(); S.records.forEach(r=>{ if(r.__month) ms.add(r.__month); });
+  S.months=[...ms].sort(); S.monthFrom=S.months[0]; S.monthTo=S.months[S.months.length-1];
+  applyTeamMap();
+}
+
+
+/* ----------------------------- bulk edit ----------------------------- */
+// Fields whose value comes from a dropdown of values seen in the loaded data.
+const VALUE_FROM_DATA = {
+  priority: ['Priority'],
+  fixVersions: ['Fix Version/s','fixVersions'],
+  oeRelease: ['OE Release'],
+  assignedTeam: ['Assigned Team'],
+  productArea: ['Product Area'],
+};
+const NEEDS_MODE = new Set(['labels','fixVersions']);   // add/remove/replace
+const HINTS = {
+  labels: 'Jira labels cannot contain spaces. Separate multiple with commas.',
+  priority: 'Pick one priority to set on every selected defect.',
+  status: 'Status is a workflow transition. Defects where the target isn’t reachable from their current status are skipped and listed.',
+  fixVersions: 'Version must already exist in the project. Separate multiple with commas.',
+  oeRelease: 'Sets the OE Release field. Separate multiple with commas.',
+  assignedTeam: 'Pick an existing Assigned Team value, or type one. Blank clears the field.',
+  productArea: 'Pick an existing Product Area value, or type one. Blank clears the field.',
+  assignee: 'Enter a Jira username (not display name). Leave blank to unassign.',
+};
+
+function selectedKeys(){ return [...S.selected]; }
+
+function openEditModal(){
+  if(!S.selected.size) return;
+  document.getElementById('editResult').innerHTML='';
+  document.getElementById('editField').value='labels';
+  onEditFieldChange();
+  syncEditCounts();
+  document.getElementById('editOverlay').style.display='flex';
+}
+function closeEditModal(){ document.getElementById('editOverlay').style.display='none'; }
+function syncEditCounts(){
+  const n=S.selected.size;
+  document.getElementById('editN').textContent=n;
+  document.getElementById('applyN').textContent=n;
+}
+
+async function onEditFieldChange(){
+  const field=document.getElementById('editField').value;
+  const sel=document.getElementById('editValueSelect');
+  const txt=document.getElementById('editValueText');
+  document.getElementById('ctl-mode').style.display = NEEDS_MODE.has(field)?'block':'none';
+  document.getElementById('valHint').textContent = HINTS[field]||'';
+  document.getElementById('editResult').innerHTML='';
+  // status: fetch common transitions for the selection
+  if(field==='status'){
+    sel.style.display='block'; txt.style.display='none';
+    sel.innerHTML='<option>Loading valid transitions…</option>';
+    try{
+      const r=await fetch('/api/transitions',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({keys:selectedKeys()})});
+      const d=await r.json();
+      if(d.error) throw new Error(d.error);
+      sel.innerHTML = (d.transitions||[]).map(t=>
+        `<option value="${esc(t.name)}">${esc(t.name)} — available on ${t.available}/${t.of} sampled</option>`).join('')
+        || '<option value="">(no common transitions found)</option>';
+    }catch(e){ sel.innerHTML=`<option value="">Error: ${esc(e.message)}</option>`; }
+    return;
+  }
+  // data-driven dropdowns (priority, fix version, OE release, assigned team, product area)
+  const dimCands=VALUE_FROM_DATA[field];
+  if(dimCands && !NEEDS_MODE.has(field)){
+    const dim=pickDim(dimCands);
+    if(dim){
+      const vals=aggregate(S.records,dim).map(x=>x[0]).filter(v=>v && v!=='(blank)');
+      sel.style.display='block'; txt.style.display='none';
+      const clearable = field==='assignedTeam' || field==='productArea';
+      sel.innerHTML=vals.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')
+        + (clearable ? `<option value="">— clear field (set empty) —</option>` : '');
+      return;
+    }
+  }
+  // free text (labels, assignee, fixVersions add/remove, or fallback)
+  sel.style.display='none'; txt.style.display='block';
+  txt.value='';
+  txt.placeholder = field==='assignee' ? 'username (blank = unassign)' : 'comma or newline separated';
+}
+
+function currentEditValue(){
+  const sel=document.getElementById('editValueSelect');
+  const txt=document.getElementById('editValueText');
+  return sel.style.display!=='none' ? sel.value : txt.value;
+}
+function currentOp(){
+  const r=document.querySelector('input[name="editOp"]:checked');
+  return r?r.value:'add';
+}
+
+async function applyBulkEdit(){
+  const field=document.getElementById('editField').value;
+  const op=NEEDS_MODE.has(field)?currentOp():null;
+  const value=currentEditValue();
+  const keys=selectedKeys();
+  const CLEARABLE = new Set(['assignee','assignedTeam','productArea']);  // blank = clear the field
+  if(!value && !CLEARABLE.has(field)){ alert('Enter or pick a value first.'); return; }
+  const verb = field==='status' ? `transition to "${value}"`
+    : op ? `${op} ${field==='labels'?'label(s)':'version(s)'} "${value}"`
+    : `set ${document.getElementById('editField').selectedOptions[0].text} = "${value||'(empty)'}"`;
+  if(!confirm(`Apply to ${keys.length} live Jira defect(s):\n\n  ${verb}\n\nThis cannot be undone automatically. Continue?`)) return;
+
+  const btn=document.getElementById('editApply'); btn.disabled=true;
+  document.getElementById('editResult').innerHTML='<div class="small muted">Applying… please wait.</div>';
+  try{
+    const res=await fetch('/api/bulk-edit',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({keys,field,op,value,stamp:new Date().toISOString()})});
+    const d=await res.json();
+    if(d.error) throw new Error(d.error);
+    const rows=d.results.map(r=>`<div class="resitem ${r.ok?'res-ok':'res-bad'}">${r.ok?'✓':'✗'} ${esc(r.key)} — ${esc(r.detail||r.error||'')}</div>`).join('');
+    document.getElementById('editResult').innerHTML=
+      `<div style="margin-bottom:6px"><b>${d.ok} succeeded</b>${d.failed?`, <b class="res-bad">${d.failed} failed/skipped</b>`:''} of ${d.total}.</div>
+       <div style="max-height:220px;overflow-y:auto">${rows}</div>
+       <div class="small muted" style="margin-top:6px">Logged to bulk_edit_audit.log. Click “Refresh from Jira” to see updated values.</div>`;
+  }catch(e){
+    document.getElementById('editResult').innerHTML=`<div class="res-bad">Failed: ${esc(e.message)}</div>`;
+  }finally{ btn.disabled=false; }
+}
+
+document.addEventListener('DOMContentLoaded', ()=>{
+  const run = ()=>loadFromJira(document.getElementById('jql').value.trim() || LIVE.defaultJql);
+  document.getElementById('runJql').onclick = run;
+  document.getElementById('resetJql').onclick = ()=>{ document.getElementById('jql').value = LIVE.defaultJql; };
+  document.getElementById('jql').addEventListener('keydown', e=>{
+    if((e.ctrlKey||e.metaKey) && e.key==='Enter') run();
+  });
+  document.getElementById('refreshLive').onclick = ()=>loadFromJira(LIVE.lastJql || LIVE.defaultJql);
+
+  // selection bar + bulk edit wiring
+  document.getElementById('selNone').onclick=()=>{ S.selected.clear(); renderDetails(); };
+  document.getElementById('selAll').onclick=()=>{
+    (S.detFiltered||[]).forEach(r=>{ const k=S.keyField?String(rawValues(r,S.keyField)[0]||''):''; if(k) S.selected.add(k); });
+    renderDetails();
+  };
+  document.getElementById('bulkEditBtn').onclick=openEditModal;
+  document.getElementById('editClose').onclick=closeEditModal;
+  document.getElementById('editCancel').onclick=closeEditModal;
+  document.getElementById('editOverlay').onclick=e=>{ if(e.target.id==='editOverlay') closeEditModal(); };
+  document.getElementById('editField').onchange=onEditFieldChange;
+  document.getElementById('editApply').onclick=applyBulkEdit;
+
+  bootstrap();
+});
+</script>
+</body>
+</html>
