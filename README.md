@@ -155,21 +155,6 @@ Every run shows a per-defect ✓/✗ result and is appended to **`bulk_edit_audi
 
 ---
 
-## Team mapping
-
-“Team (from labels)” is derived from **labels**. By default each label is its own
-team. Paste a `label=Team` mapping in the sidebar to group labels into real teams:
-
-```
-my-label=My Team
-other-label=Another Team
-```
-
-(This is distinct from the **Assigned Team** custom field, which comes straight
-from Jira.)
-
----
-
 ## Notes
 
 - Multi-value fields (Labels, Components, Team): a defect with several values is

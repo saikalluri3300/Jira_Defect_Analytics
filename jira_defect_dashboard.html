@@ -164,11 +164,6 @@
     <div id="filterGroups"></div>
     <button class="ghost" id="clearFilters" style="width:100%;margin-top:8px">Clear all filters</button>
 
-    <h3>Team mapping (optional)</h3>
-    <div class="small muted" style="margin-bottom:6px">Map labels → team, one per line as <code>label=Team</code>. Unmapped labels become their own team.</div>
-    <textarea id="teamMap" placeholder="label-one=Team One&#10;label-two=Team Two&#10;label-three=Team Three"></textarea>
-    <button class="ghost" id="applyTeam" style="width:100%;margin-top:6px">Apply team mapping</button>
-
     <h3>Jira link (optional)</h3>
     <input type="text" id="baseUrl" placeholder="https://your-jira-host/browse/" style="width:100%">
   </aside>
@@ -206,7 +201,7 @@
       </div>
       <div class="row" style="gap:18px;align-items:flex-start">
         <div class="panel" style="flex:1;min-width:300px"><h2>Top by Project</h2><div id="ovProject"></div></div>
-        <div class="panel" style="flex:1;min-width:300px"><h2>Top by Team (labels)</h2><div id="ovTeam"></div></div>
+        <div class="panel" style="flex:1;min-width:300px"><h2>Top by Assigned Team</h2><div id="ovTeam"></div></div>
       </div>
       <div class="row" style="gap:18px;align-items:flex-start">
         <div class="panel" style="flex:1;min-width:300px"><h2>By Status</h2><div id="ovStatus"></div></div>
@@ -326,7 +321,6 @@ const S = {
   filters: {},         // fieldName -> Set(values)
   monthFrom: null, monthTo: null,
   months: [],          // sorted month keys
-  teamMap: {},
   sort: {col:'count', dir:-1},
   selected: new Set()  // selected issue keys for bulk edit
 };
@@ -455,7 +449,6 @@ function buildModel(parsed){
   // synthetic dims first
   S.dims = [];
   if(S.createdField){ S.dims.push('__month','__year'); }
-  if(hasLabels()) S.dims.push('__team');
   S.dims.push(...groupable);
 
   // months
@@ -463,12 +456,7 @@ function buildModel(parsed){
   S.records.forEach(r=>{ if(r.__month) ms.add(r.__month); });
   S.months = [...ms].sort();
   S.monthFrom = S.months[0]; S.monthTo = S.months[S.months.length-1];
-
-  applyTeamMap();
 }
-
-function hasLabels(){ return S.fields.some(f=>/^labels?$/i.test(f.name)); }
-function labelsField(){ const f = S.fields.find(f=>/^labels?$/i.test(f.name)); return f?f.name:null; }
 
 /* raw (unmapped) values for a real field */
 function rawValues(rec, name){
@@ -482,11 +470,9 @@ function rawValues(rec, name){
 function dimLabel(dim){
   if(dim === '__month') return 'Created Month';
   if(dim === '__year') return 'Created Year';
-  if(dim === '__team') return 'Team (from labels)';
   return dim;
 }
 function dimIsMulti(dim){
-  if(dim === '__team') return true;
   if(dim === '__month' || dim === '__year') return false;
   const f = S.fields.find(f=>f.name===dim);
   return f ? f.isMulti : false;
@@ -494,23 +480,7 @@ function dimIsMulti(dim){
 function valuesFor(rec, dim){
   if(dim === '__month') return rec.__month ? [rec.__month] : [];
   if(dim === '__year') return rec.__date ? [String(rec.__date.getFullYear())] : [];
-  if(dim === '__team') return rec.__team || [];
   return rawValues(rec, dim);
-}
-
-/* ----------------------------- team mapping ----------------------------- */
-function applyTeamMap(){
-  const lf = labelsField();
-  S.records.forEach(rec=>{
-    const labels = lf ? rawValues(rec, lf) : [];
-    if(!labels.length){ rec.__team = ['(no label)']; return; }
-    const teams = new Set();
-    labels.forEach(l=>{
-      const mapped = S.teamMap[l.toLowerCase()];
-      teams.add(mapped || l);
-    });
-    rec.__team = [...teams];
-  });
 }
 
 /* ----------------------------- filtering ----------------------------- */
@@ -552,7 +522,7 @@ function renderAll(){
   renderChips();
   renderTrend();
   renderMini('ovProject', pickDim(['Project','Project name','Project key']) || '__month');
-  renderMini('ovTeam', '__team');
+  renderMini('ovTeam', pickDim(['Assigned Team']));
   renderMini('ovStatus', pickDim(['Status']));
   renderMini('ovPriority', pickDim(['Priority']));
   renderBreakdown();
@@ -571,7 +541,8 @@ function renderKPIs(){
   const thisMonth = recs.filter(r=>r.__month===curKey).length;
   const monthsInView = new Set(recs.map(r=>r.__month).filter(Boolean));
   const avg = monthsInView.size ? (recs.length / monthsInView.size) : 0;
-  const teams = new Set(); recs.forEach(r=>(r.__team||[]).forEach(t=>teams.add(t)));
+  const teamDim = pickDim(['Assigned Team']);
+  const teams = new Set(); if(teamDim) recs.forEach(r=>valuesFor(r,teamDim).forEach(t=>teams.add(t)));
   const projDim = pickDim(['Project','Project name','Project key']);
   const projects = new Set(); if(projDim) recs.forEach(r=>valuesFor(r,projDim).forEach(p=>projects.add(p)));
   const resField = S.fields.find(f=>/^resolution$/i.test(f.name));
@@ -582,9 +553,9 @@ function renderKPIs(){
     ['This month ('+MONL[now.getMonth()]+' '+now.getFullYear()+')', thisMonth.toLocaleString()],
     ['Avg / month', avg.toFixed(1)],
     ['Months in view', monthsInView.size],
-    ['Teams', teams.size],
     ['Projects', projects.size],
   ];
+  if(teamDim) cards.splice(5, 0, ['Assigned Teams', teams.size]);
   if(resField) cards.push(['Unresolved', unresolved.toLocaleString()]);
   document.getElementById('kpis').innerHTML = cards.map(c=>
     `<div class="kpi"><div class="v">${c[1]}</div><div class="l">${esc(c[0])}</div></div>`).join('');
@@ -748,7 +719,7 @@ function renderDetails(){
     [S.keyField,'Key'], [S.fields.find(f=>/^issue type$/i.test(f.name))?.name,'Type'],
     [S.summaryField,'Summary'], [pickDim(['Project','Project name']),'Project'],
     [pickDim(['Priority']),'Priority'], [pickDim(['Status']),'Status'],
-    ['__team','Team'], [S.createdField,'Created']
+    [pickDim(['Assigned Team']),'Assigned Team'], [S.createdField,'Created']
   ].filter(c=>c[0]);
   const view = recs.slice(0,500);
   const chkHead = canEdit ? `<th style="width:26px"><input type="checkbox" class="chk" id="chkHeader" title="Select all shown"></th>` : '';
@@ -757,8 +728,7 @@ function renderDetails(){
       const k = keyOf(r);
       const chk = canEdit ? `<td><input type="checkbox" class="chk rowchk" data-key="${esc(k)}" ${S.selected.has(k)?'checked':''}></td>` : '';
       return `<tr>${chk}${cols.map(c=>{
-        let v = c[0]==='__team' ? (r.__team||[]).join(', ') :
-                c[0]===S.createdField ? (r.__date?monthLabel(r.__month).replace(/(\w+) (\d+)/,(_,a,b)=>r.__date.getDate()+' '+a+' '+b):'') :
+        let v = c[0]===S.createdField ? (r.__date?monthLabel(r.__month).replace(/(\w+) (\d+)/,(_,a,b)=>r.__date.getDate()+' '+a+' '+b):'') :
                 rawValues(r,c[0]).join(', ');
         if(c[1]==='Key' && base && v){ return `<td><a class="key-link" target="_blank" href="${esc(base.replace(/\/$/,''))}/${esc(v)}">${esc(v)}</a></td>`; }
         return `<td>${esc(v)}</td>`;
@@ -873,7 +843,7 @@ function fillDimSelects(){
   const opts = S.dims.map(d=>`<option value="${esc(d)}">${esc(dimLabel(d))}</option>`).join('');
   ['trendDim','groupDim','rowDim','colDim'].forEach(id=>document.getElementById(id).innerHTML=opts);
   document.getElementById('trendDim').value = pickDim(['Project','Project name','Project key']) || S.dims[0];
-  document.getElementById('groupDim').value = pickDim(['Labels','Label']) || '__team';
+  document.getElementById('groupDim').value = pickDim(['Assigned Team','Labels','Label']) || S.dims.find(d=>d!=='__month'&&d!=='__year') || S.dims[0];
   document.getElementById('rowDim').value = '__month';
   document.getElementById('colDim').value = pickDim(['Project','Project name','Project key']) || S.dims.find(d=>d!=='__month') || S.dims[0];
 }
@@ -917,14 +887,6 @@ function init(){
     document.getElementById('monthFrom').value=S.monthFrom; document.getElementById('monthTo').value=S.monthTo;
     refresh();
   };
-  document.getElementById('applyTeam').onclick=()=>{
-    const txt = document.getElementById('teamMap').value;
-    S.teamMap = {};
-    txt.split(/\n/).forEach(line=>{
-      const m = line.split('='); if(m.length>=2 && m[0].trim()) S.teamMap[m[0].trim().toLowerCase()] = m.slice(1).join('=').trim();
-    });
-    applyTeamMap(); buildFilterUI(); refresh();
-  };
   document.getElementById('exportGroup').onclick=()=>{
     const dim = document.getElementById('groupDim').value;
     const agg = aggregate(getFiltered(), dim);
@@ -946,9 +908,9 @@ function init(){
     const recs=getFiltered();
     const cols=[S.keyField,S.summaryField,pickDim(['Project','Project name']),
       S.fields.find(f=>/^issue type$/i.test(f.name))?.name,pickDim(['Priority']),pickDim(['Status']),
-      labelsField(),S.createdField].filter(Boolean);
-    const header=[...cols.map(cleanName),'Team','Created Month'];
-    const rows=recs.map(r=>[...cols.map(c=>rawValues(r,c).join(' ')), (r.__team||[]).join(' '), r.__month||'']);
+      pickDim(['Assigned Team']),pickDim(['Product Area']),pickDim(['Labels','Label']),S.createdField].filter(Boolean);
+    const header=[...cols.map(cleanName),'Created Month'];
+    const rows=recs.map(r=>[...cols.map(c=>rawValues(r,c).join(' ')), r.__month||'']);
     downloadCSV('defects_filtered.csv',[header,...rows]);
   };
   document.getElementById('reload').onclick=()=>{
@@ -1073,7 +1035,7 @@ function buildModelFromObjects(records){
     const src = records[i];
     for(const k in src){ if(Array.isArray(src[k])) rec[k] = src[k]; }
   });
-  // Recompute distinct/month/team after repair.
+  // Recompute distinct/month after repair.
   S.fields.forEach(f=>{
     const set=new Set(); let filled=0;
     S.records.forEach(rec=>{ const vs=rawValues(rec,f.name); if(vs.length)filled++; vs.forEach(v=>set.add(v)); });
@@ -1081,7 +1043,6 @@ function buildModelFromObjects(records){
   });
   const ms=new Set(); S.records.forEach(r=>{ if(r.__month) ms.add(r.__month); });
   S.months=[...ms].sort(); S.monthFrom=S.months[0]; S.monthTo=S.months[S.months.length-1];
-  applyTeamMap();
 }
 
 
