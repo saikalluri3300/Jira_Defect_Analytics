@@ -159,7 +159,8 @@ function normalize(issue, names) {
     const raw = f[fid];
     if (raw == null || (Array.isArray(raw) && raw.length === 0) || raw === '') continue;
     const label = FRIENDLY[fid] || names[fid] || fid;
-    out[label] = val(raw);
+    // Project: prefer the short key (AALDI/MPDI) over the long display name.
+    out[label] = fid === 'project' ? (raw.key || val(raw)) : val(raw);
   }
   return out;
 }
