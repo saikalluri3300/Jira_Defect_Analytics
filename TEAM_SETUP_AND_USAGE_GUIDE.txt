@@ -1,0 +1,420 @@
+==============================================================================
+ JIRA DEFECT ANALYTICS DASHBOARD - TEAM SETUP & USAGE GUIDE
+ Strictly Confidential - Internal Use Only
+==============================================================================
+
+Hi team,
+
+This is a self-service dashboard that pulls issue data (Bugs, Stories, or any
+issue type) LIVE from Jira and gives you instant charts, plain-English
+takeaways, breakdowns, a compare heat-map and a searchable list - plus bulk
+edit for scrum masters. It is designed for scrum masters, BAs and product
+owners alike. This guide walks you through installing it on your own machine
+and running it, step by step. No coding experience needed - just follow the
+steps in order.
+
+------------------------------------------------------------------------------
+ WHAT'S NEW (latest version)
+------------------------------------------------------------------------------
+  * Brand-new look: a friendly welcome screen, headline cards, "Key takeaways"
+    in plain English, and a light / dark theme (the half-moon button).
+  * No more typing JQL: on the welcome screen just tick the PROJECTS, ISSUE
+    TYPES (Bug, Story, Task, Epic, Test, ...) and a TIME RANGE, then click
+    "Load from Jira". (Typing your own JQL is still possible under
+    "Advanced".)
+  * Want something other than bugs later? Click "Change search" (top right)
+    to go back to the welcome screen. "Back to my dashboard" returns
+    without reloading.
+  * "View as" drop-downs on every chart and top-list: switch between stacked
+    columns, 100% columns, lines, area, bars, donut, columns or a plain table.
+    Your choices are remembered.
+  * Hover over the small trend line on the "Total" card to see month + count.
+  * Open / Closed switch and 3 mo / 6 mo / 12 mo / All period buttons above
+    the charts.
+  * Large searches now work: Jira's 10,000-result limit ("Search limit
+    exceeded") is handled automatically - up to 60,000 issues are loaded.
+  * Print button (always prints in light colours), CSV export on every table,
+    keyboard support, works on narrow / phone-width screens.
+  * Safer: the local server now refuses requests from other web pages, checks
+    every bulk edit, and keeps a tamper-resistant audit log (see Part I).
+  * Still included: filter by Assignee, Reporter, Test Type; bulk edit
+    including "Add comment".
+
+Contents:
+  PART A - Before you start (requirements)
+  PART B - What to install
+  PART C - One-time setup (your own Jira token & config)
+  PART D - How to start the dashboard (every time)
+  PART E - How to use the dashboard (welcome screen, tabs, filters, export)
+  PART F - Bulk edit (mainly for scrum masters)
+  PART G - How to stop / restart it
+  PART H - Troubleshooting
+  PART I - Security & confidentiality notes
+
+
+==============================================================================
+ PART A - BEFORE YOU START
+==============================================================================
+
+  * You must be on the Allianz network / VPN. The dashboard connects to
+    your Jira instance directly. It will NOT work off-network.
+  * You need your own Jira account with access to the relevant project(s)
+    (e.g. AALDI, MPDI) - you'll generate your own personal access token in
+    Part C. Nobody else's credentials are used or shared.
+  * This runs on Windows.
+  * Everything runs locally on YOUR OWN machine. No data is uploaded
+    anywhere except to your own company's Jira - not to me, not to any
+    cloud service, not to anyone else's machine.
+  * Run it on YOUR OWN computer only - do not start it on a shared server or
+    shared VDI session (see Part I for why).
+
+
+==============================================================================
+ PART B - WHAT TO INSTALL
+==============================================================================
+
+You need NODE.JS installed (this is the only thing that runs the tool -
+no Python, no other software, and NOT "npm install" anything):
+
+   1. Go to:  https://nodejs.org
+   2. Download the "LTS" version (the big green button).
+   3. Run the installer - click Next / Next / Finish (accept the defaults).
+   4. To confirm it worked: open "Command Prompt" (search for it in the
+      Windows Start menu), type:
+          node --version
+      and press Enter. You should see a version number like  v20.x.x
+      If you see an error instead, Node.js did not install correctly -
+      re-run the installer.
+
+That is the only manual install required.
+
+
+==============================================================================
+ PART C - ONE-TIME SETUP (do this once)
+==============================================================================
+
+STEP 1 - Get the project folder
+   You will receive this folder as a .zip file (or a shared OneDrive link).
+     - If it's a .zip: right-click it > "Extract All..." > choose a location
+       (e.g. your Desktop or Documents). Remember where you put it.
+     - If it's a OneDrive link: click "Download", then extract it the same
+       way as above.
+   You should end up with a folder containing these files:
+       jira_defect_dashboard.html
+       server.js
+       run.bat
+       .env.example
+       README.md
+       TROUBLESHOOTING.md
+       TEAM_SETUP_AND_USAGE_GUIDE.txt   (this file)
+
+STEP 2 - Create your Jira Personal Access Token
+   This is like a personal password just for this tool - it lets the
+   dashboard read (and, for bulk edit, write) Jira data as YOU.
+     a. Log into Jira in your browser.
+     b. Click your profile picture (top right corner) > Profile.
+     c. Go to "Personal Access Tokens" (left-hand menu).
+     d. Click "Create token", give it a name (e.g. "Defect Dashboard"),
+        and click Create.
+     e. COPY the token immediately and save it somewhere safe (e.g. a
+        password manager or a private note). You will NOT be able to see
+        it again after leaving this page.
+   Tokens expire. If the dashboard later says Jira did not accept the
+   access token, create a new one and paste it into your .env (Step 3).
+
+STEP 3 - Create your personal config file
+   a. In the project folder, find the file named  .env.example
+   b. Make a COPY of it in the SAME folder.
+   c. Rename the copy to exactly:   .env
+      (just ".env" - no ".example", no ".txt". If Windows hides file
+      extensions and won't let you remove ".example", turn on "File name
+      extensions" in File Explorer's View tab first.)
+   d. Open the new  .env  file with Notepad (right-click > Open with >
+      Notepad) and fill in these lines:
+
+        JIRA_BASE_URL=https://your-jira-host
+            -> replace with your actual Jira URL
+
+        JIRA_TOKEN=your-personal-access-token
+            -> paste the token you created in Step 2
+
+        JIRA_PROJECT_KEYS=AALDI:ITMP Australia Delivery Issue Management|MPDI:MPDI Project Name
+            -> the project(s) you want to see, in KEY:Display Name pairs,
+               separated by "|". Ask me if you're unsure of the exact names.
+               These become the project tick-boxes on the welcome screen.
+
+        OE_RELEASE_FIELD_ID=customfield_00000
+        ASSIGNED_TEAM_FIELD_ID=customfield_00001
+        PRODUCT_AREA_FIELD_ID=customfield_00002
+        TEST_TYPE_FIELD_ID=customfield_00003
+            -> ask me (Sai Kalluri) for these four values - they are
+               specific to our Jira setup and easiest for me to just give
+               you directly. (Or see the "Finding custom field ids"
+               box below if you want to look them up yourself.)
+
+        DASHBOARD_PORT=8730
+            -> leave this as-is unless you already have something else
+               running on port 8730 on your machine.
+
+        (Optional, leave out unless IT asks you to)
+        JIRA_CA_FILE=C:\certs\company-ca.pem
+            -> turns on full certificate checking for the connection to
+               Jira. See Part I.
+
+   e. Save the file (in Notepad: File > Save) and close it.
+
+   IMPORTANT:
+     - Do NOT rename or edit .env.example itself - leave it as the template.
+     - Do NOT share your .env file with anyone, and never paste your token
+       into an email, chat, or Jira comment. It is your personal Jira access,
+       equivalent to a password.
+
+   -----------------------------------------------------------------
+   OPTIONAL - Finding custom field ids yourself (skip if I gave them to you):
+     1. While logged into Jira in your browser, go to:
+          https://your-jira-host/rest/api/2/field
+     2. Press Ctrl+F and search for the field's display name, e.g. "OE Release".
+     3. The matching entry has an "id" that looks like  customfield_12345
+        - copy that value into the matching line in your .env file.
+   -----------------------------------------------------------------
+
+That's it - setup is done. You only do Parts B and C once.
+
+
+==============================================================================
+ PART D - HOW TO START THE DASHBOARD (every time you want to use it)
+==============================================================================
+
+STEP 1 - Double-click  run.bat  (inside the project folder)
+   - A black command window will open and stay open - this is the local
+     server running. LEAVE IT OPEN. Closing it stops the dashboard.
+     You can minimise it, just don't close it.
+   - If you get a security warning about running a .bat file, click
+     "More info" > "Run anyway" (this is expected for a local script).
+
+STEP 2 - Your browser opens automatically at:
+       http://127.0.0.1:8730
+   If it doesn't open automatically, just type that address into any
+   browser (Chrome/Edge). Always use this address - do not double-click the
+   .html file directly (that mode has no live Jira connection).
+
+STEP 3 - On the welcome screen, tick what you want and click
+   "Load from Jira" (details in Part E).
+   The default (both projects, Bugs, last 12 months) takes roughly 10-30
+   seconds. Very large searches take longer - a progress box is shown.
+
+
+==============================================================================
+ PART E - HOW TO USE THE DASHBOARD
+==============================================================================
+
+THE WELCOME SCREEN (what to load):
+   1. PROJECTS    - tick one or more projects.
+   2. ISSUE TYPES - tick Bug, Story, Task, Epic, Test, ... whatever you want
+                    to analyse (default: Bug).
+   3. TIME RANGE  - how far back to look: last 4 weeks / 3 months / 6 months /
+                    12 months (default) / 2 years / all time. Shorter = faster.
+   4. Click "Load from Jira".
+   A line under the options shows the exact Jira query that will run.
+   "Advanced: write my own JQL" is there for power users; examples:
+       project = AALDI AND labels = my-team AND created >= -90d
+       issuetype = Bug AND priority in ("P1 Blocker","P2 Critical") AND status != Done
+   You can also drop a Jira CSV / JSON export on the welcome screen to look at
+   it offline (bulk edit is not available for imported files).
+
+GOING BACK TO CHANGE THE SEARCH:
+   Click "Change search" at the top right (or the link under the summary line)
+   to return to the welcome screen. Pick different projects / issue types /
+   dates and load again. "Back to my dashboard" returns without reloading.
+
+THE DASHBOARD:
+   Above the charts:
+     3 mo / 6 mo / 12 mo / All  - which recent calendar months to show
+     All / Open / Closed        - Open = no resolution yet; Closed = resolved
+   Headline cards: total, still open, latest complete month vs the month
+   before, monthly average, average age of open items. Click a card to
+   focus on it.
+   "Key takeaways": plain-English highlights (e.g. "46 open P1 Blocker bugs
+   need attention") with a link that applies the matching filter.
+
+TABS (across the top of the page):
+   Overview    - issues per month (split by any field), resolution progress
+                 by month created, and ranked lists by project / team /
+                 status / priority
+   Breakdown   - count by any field; sortable; exportable to CSV
+   Compare     - matrix of any two fields, e.g. Team x Priority, as a
+                 heat-map (darker = more); "Swap" flips rows and columns
+   Defect list - the actual issues; searchable; sortable; clickable Jira
+                 links; tick-boxes for bulk edit
+
+CHANGING HOW A CHART LOOKS:
+   Every chart has a "View as" drop-down: stacked / 100% / lines / area /
+   bars / donut / columns / table. Your pick is remembered next time. The
+   "Table" option is the best choice for screen readers and copy-paste.
+
+FILTERING:
+   - Left-hand sidebar: choose a month range and tick/untick values per
+     field (each field has its own mini search box if the list is long).
+     On a small screen the sidebar is behind the "Filters" button.
+   - OR simply click any bar or row in a chart/list to filter by that value
+     directly. Click it again (or the x on the filter chip) to remove it.
+     The whole page updates live. "Clear all" resets every filter.
+
+EXPORTING / PRINTING:
+   - Every table has an "Export (CSV)" button - opens straight in Excel.
+   - "Print" prints / saves a clean PDF of the current tab (always in light
+     colours, even in dark mode; choose Landscape for the widest charts).
+
+REFRESHING:
+   - Click "Refresh from Jira" any time to re-pull the latest data with
+     the same search (your filters are kept) - for example after you or a
+     colleague make changes in Jira.
+
+OTHER HANDY THINGS:
+   - "?" Help button - a short built-in guide.
+   - Half-moon button - switch light / dark theme (remembered).
+   - Keyboard: Left/Right arrows switch tabs; Enter / Space activates cards
+     and column headings; Esc closes pop-ups.
+
+
+==============================================================================
+ PART F - BULK EDIT (mainly for scrum masters)
+==============================================================================
+
+Use this to update many issues at once, directly in Jira, without
+opening each ticket individually. Bulk edit is available only when the data
+was loaded with "Load from Jira" (not from an imported file).
+
+STEP 1 - Go to the "Defect list" tab.
+STEP 2 - Tick the issues you want to change.
+          (Or use "Select all matching" to grab everything currently
+          shown after your filters.)
+STEP 3 - Click "Bulk edit selected".
+STEP 4 - Choose the field to change:
+            Labels / Priority / Status / Fix Version / OE Release /
+            Assigned Team / Product Area / Assignee / Add comment
+          Labels and Fix Version let you Add / Remove / Replace (Add/Remove
+          keep any other existing values already on the ticket).
+          "Add comment" posts the SAME comment to every selected issue
+          (one comment on each) - handy for leaving the same triage note
+          or update across many tickets at once.
+STEP 5 - Confirm. You will see an immediate per-issue success/skip report.
+
+   *** IMPORTANT WARNINGS ***
+   - This writes to LIVE Jira immediately, using YOUR OWN Jira account
+     and permissions (via the token you set up in Part C). You can only
+     change what you are already authorised to change in Jira.
+   - Only bulk-edit tickets you are actually responsible for / authorised
+     to modify.
+   - One run can change at most 2,000 issues. For more, repeat in batches.
+   - Status changes use Jira's normal workflow transitions. If a ticket
+     can't legally jump straight to the status you picked, it will be
+     SKIPPED and listed - this is expected behaviour, not a bug.
+   - Every change you make is written to a local log file on YOUR OWN
+     machine only (bulk_edit_audit.log) - the start of each run, one line
+     per issue (with the time, field, new value and result) and the end of
+     the run. It is not shared with anyone; it's simply your own record of
+     what you changed and when.
+
+STEP 6 - Click "Refresh from Jira" afterwards to confirm your changes
+          landed correctly.
+
+
+==============================================================================
+ PART G - HOW TO STOP / RESTART IT
+==============================================================================
+
+TO STOP:
+   Close the black command window that opened in Part D, Step 1.
+   (Closing just the browser tab does NOT stop it - the black window is
+   the actual running program.)
+
+TO RESTART (e.g. next day):
+   Just double-click  run.bat  again (Part D).
+
+IF YOU SEE "EADDRINUSE: address already in use 127.0.0.1:8730":
+   This means it's ALREADY running - you likely still have the black
+   window open from before (maybe minimised). You do not need to start
+   a second one - just open http://127.0.0.1:8730 in your browser.
+
+
+==============================================================================
+ PART H - TROUBLESHOOTING
+==============================================================================
+
+"Failed to fetch" in the browser
+   The black server window isn't running. Re-run run.bat (Part D).
+
+"EADDRINUSE: address already in use 127.0.0.1:8730"
+   Already running - see Part G. Just open the browser page.
+
+"Jira did not accept the access token" / "Jira 401" / "Jira 403"
+   Your token is wrong, expired, or you're not on VPN/network.
+     - Check the JIRA_TOKEN line in your .env file.
+     - Confirm you're connected to the Allianz network/VPN.
+     - If needed, regenerate the token in Jira (Profile > Personal Access
+       Tokens), update your .env file, then close the black window and
+       run.bat again (the .env is read when the server starts).
+     - 403 can also mean you lack permission on that project / ticket.
+
+"Jira 400" when loading
+   The search (JQL) is invalid - usually a typo if you used "Advanced".
+   Click "Reset to defaults" on the welcome screen and use the tick-boxes.
+
+"No issues matched"
+   Your search was valid but returned nothing. Tick more issue types or
+   projects, or widen the time range.
+
+Loading is very slow or times out
+   You're pulling too much data. Choose a shorter time range on the welcome
+   screen (e.g. last 3 months / 12 months). Over 10,000 results are fetched
+   in several steps, so give it time. If the cap of 60,000 is ever hit, a
+   banner tells you the counts are incomplete - narrow the search.
+
+Bulk edit button doesn't appear
+   Make sure you loaded data via "Load from Jira" (not by importing a
+   CSV file), and that the black server window (run.bat) is still running.
+
+A browser page says "Forbidden" or the dashboard won't talk to the server
+   Open it exactly as http://127.0.0.1:8730 (or http://localhost:8730).
+   Other host names are blocked on purpose, for security.
+
+"node is not recognized as an internal or external command"
+   Node.js isn't installed correctly - redo Part B, then close and
+   reopen Command Prompt / re-run run.bat.
+
+For anything not covered here, see TROUBLESHOOTING.md in this same folder,
+or contact Sai Kalluri.
+
+
+==============================================================================
+ PART I - SECURITY & CONFIDENTIALITY NOTES
+==============================================================================
+
+  - This tool uses NO Python and requires NO "npm install" - just Node.js.
+  - Everything runs locally on your machine. Your Jira token and all data
+    you load stay on YOUR OWN PC - nothing is uploaded anywhere except to
+    your own company's Jira instance.
+  - NEVER share your personal .env file with anyone - it contains your
+    token, which is equivalent to a password. Each person must create
+    their OWN .env with their OWN token (Part C).
+  - The dashboard has no login of its own: whoever can open
+    http://127.0.0.1:8730 on your computer acts with YOUR token (including
+    bulk edit). That is why it must run on your own PC, not on a shared
+    server or shared VDI session, and why you should close the black window
+    when you are done.
+  - Built-in protection: the server only answers requests addressed to
+    127.0.0.1 / localhost, ignores requests coming from other web pages,
+    validates every bulk edit, and limits request sizes.
+  - Spreadsheet safety: exported CSV files neutralise cells that start with
+    = + - @ so they cannot run as Excel formulas.
+  - Certificate checking for the Jira connection is relaxed by default so
+    our internal certificates work out of the box; IT can enforce full
+    checking by setting JIRA_CA_FILE in your .env.
+  - This is an internal tool for internal use. Do not share the project
+    folder, dashboard screenshots, printouts or exported CSV files outside
+    the company.
+
+==============================================================================
+ End of guide. Questions? Contact Sai Kalluri.
+==============================================================================

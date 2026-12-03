@@ -1,9 +1,14 @@
 # Jira Defect Analytics
 
-Interactive dashboard for analysing defects (Bugs) from Jira — counts by **month,
-team, project, issue type, OE Release, labels, priority, status, assigned team,
-product area** and any other field, with cross-tabs, drill-down, CSV export, and
-**bulk editing** straight back into Jira.
+Interactive dashboard for analysing defects from Jira — Bugs by default, but any
+mix of issue types (Story, Task, Epic, Test…) — counts by **month, team, project,
+issue type, OE Release, labels, priority, status, assigned team, product area** and
+any other field, with headline numbers, plain-English takeaways, a compare
+heat-map, drill-down, CSV export, and **bulk editing** straight back into Jira.
+
+Designed for everyone who looks at defects — scrum masters, BAs and product
+owners — not just testers: pick what you want on a friendly welcome screen (no JQL
+needed), click any bar to filter, and share via CSV or Print/PDF.
 
 It pulls data **live from Jira** through a tiny local Node.js backend, so what you
 see in Jira is reflected here on demand. No data leaves your machine; the Jira
@@ -16,6 +21,22 @@ token stays server-side and is never exposed to the browser.
 
 ---
 
+## Tech stack
+
+Deliberately minimal — **zero dependencies, no build step, no install beyond Node.js**.
+
+| Layer | Technology |
+|-------|-----------|
+| **Backend** (`server.js`) | **Node.js**, using only built-in modules (`http`, `https`, `fs`, `path`, `url`, `child_process`). No third-party packages, no `npm install`, no `package.json` required. Serves the dashboard and proxies the Jira API so the token stays server-side. |
+| **Frontend** (`jira_defect_dashboard.html`) | Single-file **HTML + CSS + vanilla JavaScript**. No frameworks (React/Vue/jQuery), no CDN libraries, no bundler. Charts (stacked monthly columns, resolution-progress lines, ranked bars, heat-mapped compare table) are hand-rolled inline SVG/CSS with hover tooltips; light and dark themes; the CSV/date parsers are plain JavaScript. |
+| **Data source** | **Jira REST API v2** (`/rest/api/2/search`, `/field`, `/issue/{key}`, `/issue/{key}/transitions`, `/issue/{key}/comment`) over Bearer-token auth. Falls back to **CSV/JSON file import** when run without the backend. |
+| **Config** | A plain **`.env`** file (custom lightweight parser) — Jira URL, token, and custom-field IDs. |
+| **Launcher** | **`run.bat`** (Windows) — double-click to start `node server.js`. |
+
+**Why so bare-bones:** the target machine's Application Control policy blocks `python.exe`, but Node.js is allowed. Sticking to Node built-ins with no install step means it runs on locked-down corporate machines, and colleagues only need Node.js itself — nothing else.
+
+---
+
 ## Quick start
 
 ```bash
@@ -25,8 +46,9 @@ cp .env.example .env        # then edit .env with your Jira host, token, field i
 node server.js              # or double-click run.bat
 ```
 
-Your browser opens at `http://127.0.0.1:8730`. Click **Load from Jira** (or edit
-the JQL first). Press **↻ Refresh from Jira** any time to re-pull the latest.
+Open `http://127.0.0.1:8730`. On the welcome screen choose projects, issue types
+and how far back to look, then click **Load from Jira**. Press **↻ Refresh from
+Jira** any time to re-pull the latest (your filters are kept).
 
 ---
 
@@ -39,20 +61,58 @@ the JQL first). Press **↻ Refresh from Jira** any time to re-pull the latest.
    - If you see `EADDRINUSE`, a server is **already running** — skip to step 3.
 3. **Open the dashboard** — it opens automatically, or browse to
    `http://127.0.0.1:8730`.
-4. **Load data** — click **↻ Load from Jira**. The default pulls the last 12
-   months. Edit the JQL box first to change the scope.
+4. **Choose what to load** (welcome screen) — no JQL required:
+   - **Projects** — tick one or both.
+   - **Issue types** — tick any combination: Bug, Story, Task, Sub-Task, Epic,
+     Test, Bundle, Portfolio Epic. **Bugs only** and **Select all** are one click.
+     “Select all” applies no issue-type restriction, so it also includes types
+     not listed (e.g. Impediment).
+   - **How far back** — 4 weeks … 2 years, or all time (slow; a warning appears
+     when the choice is large).
+   - The generated JQL is previewed live. Need something unusual? Open
+     **Advanced: write my own JQL** (Ctrl+Enter loads).
+   Then click **↻ Load from Jira**. A progress window shows elapsed time and has a
+   **Cancel** button; large loads can take a few minutes.
 5. **Analyse** — use the four tabs:
-   - **Overview** — defects per month, broken down by any field.
+   - **Overview** — headline cards (total, still open, latest complete month vs
+     previous, average per month, average age of open), **Key takeaways** in plain
+     English, monthly chart (split by any field, with a table view), resolution
+     progress by month created, and top contributors.
    - **Breakdown** — count by Project / Team / Priority / Status / OE Release /
      Labels / Assigned Team / Product Area / etc.
-   - **Cross-tab** — a matrix of any two fields (e.g. Month × Project).
-   - **Details** — the actual defect list, searchable, with Jira links.
-6. **Filter** — left sidebar (month range + per-field checkboxes, each with a
-   search box), or click any bar/row to filter by it. Every tab updates live.
-7. **Export** — each table has a **⬇ Export (CSV)** button.
-8. **Bulk edit** — in **Details**, tick defects, click **✎ Bulk edit selected**,
-   choose a field, confirm. See *Bulk edit* below.
-9. **Refresh** — after editing, click **↻ Refresh from Jira**.
+   - **Compare** — heat-map of any two fields (e.g. Team × Priority); click a
+     cell to jump to those defects.
+   - **Defect list** — the actual tickets: sortable, searchable, paged, with
+     coloured priority/status, age, and Jira links.
+6. **Filter** — left panel (period + per-field checkboxes, each with a search box,
+   plus a “Find a filter” box), the **3 / 6 / 12 mo / All** buttons, the
+   **Open / Closed** switch, or just click any bar/row. Active filters appear as
+   removable chips; every tab updates live.
+   **Pick the graph that suits you** — every chart has a **View as** menu, and
+   the choice is remembered in your browser:
+
+   | Where | Options |
+   |-------|---------|
+   | Overview › monthly chart | Stacked columns · 100% share · Lines · Stacked area · Table |
+   | Overview › created vs closed | Lines · Side-by-side columns · Table |
+   | Overview › by project / team / status / priority | Bars · Columns · Donut · Table (each panel is independent) |
+   | Breakdown | Bars · Columns · Donut (chart above the full table) · Table only |
+   | Compare | Heat-map · Stacked bars · 100% stacked bars |
+
+   Clicking a bar, slice or segment filters the dashboard, whichever view you use.
+   Donuts and stacked views show the 6–7 largest values in distinct colours and
+   fold the rest into grey “Other”; the same value keeps the same colour as filters change.
+7. **Change what's loaded** — click **⚙ Change search** (top right of the
+   dashboard, or the link under the summary line). You return to the welcome
+   screen with your previous choices intact — tick different issue types,
+   projects or dates and load again. **← Back to my dashboard** returns without
+   reloading.
+8. **Export / share** — each table has a **⬇ Export (CSV)** button; **🖨 Print**
+   gives a clean PDF-ready page. The ☀/◐ button in the header switches
+   light/dark; **? Help** explains how to read the dashboard.
+9. **Bulk edit** — in **Defect list**, tick defects, click **✎ Bulk edit
+   selected**, choose a field, confirm. See *Bulk edit* below.
+10. **Refresh** — after editing, click **↻ Refresh from Jira**.
 
 > Stuck? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
@@ -73,6 +133,7 @@ instance.
 | `ASSIGNED_TEAM_FIELD_ID` | optional — custom field id for Assigned Team |
 | `PRODUCT_AREA_FIELD_ID` | optional — custom field id for Product Area |
 | `DASHBOARD_PORT` | optional, defaults to `8730` |
+| `JIRA_CA_FILE` | optional — path to your company CA `.pem` to enforce TLS verification |
 
 **Finding your custom-field ids:** call `GET /rest/api/2/field` on your Jira
 instance and search the JSON for the field name; the `id` looks like
@@ -90,9 +151,11 @@ instance and search the JSON for the field name; the `id` looks like
 project in (PROJ1, PROJ2) AND issuetype = Bug AND created >= -52w ORDER BY created DESC
 ```
 
-(`PROJ1, PROJ2` come from `JIRA_PROJECT_KEYS`.) Defaults to the **last 12 months**
-for a fast load. To pull the full history, delete the `AND created >= -52w` clause
-in the JQL box. Override anytime (Ctrl+Enter to run). Examples:
+(`PROJ1, PROJ2` come from `JIRA_PROJECT_KEYS`.) This is what the welcome screen
+produces with its defaults: both projects, **Bug** only, **last 12 months** — a
+fast load. Change the tick-boxes to search other issue types or dates, e.g.
+Bug + Story gives `issuetype in (Bug, Story)`. For anything the options can't
+express, use **Advanced: write my own JQL** (Ctrl+Enter to run). Examples:
 
 ```sql
 project = PROJ1 AND labels = my-team AND created >= -90d
@@ -116,17 +179,27 @@ issuetype = Bug AND priority in ("P1 Blocker","P2 Critical") AND status != Done
 
 ## Tabs
 
-- **Overview** — stacked monthly chart + top breakdowns (project, team, status, priority).
+- **Overview** — headline cards, key takeaways, stacked monthly chart, resolution
+  progress by month created, and ranked top lists (project, team, status, priority).
+  Click any row to filter.
 - **Breakdown** — count by any field; sortable, exportable.
-- **Cross-tab** — heat-mapped matrix of any two fields (e.g. Month × Project).
-- **Details** — the matching defects, searchable, with clickable Jira links, and
-  checkboxes for bulk edit.
+- **Compare** — heat-mapped matrix of any two fields (e.g. Team × Priority), with
+  a swap button; click a cell to see those defects.
+- **Defect list** — the matching defects: sortable, searchable, paged, clickable
+  Jira links, and checkboxes for bulk edit.
+
+**Definitions.** *Open* = no resolution set yet; *Closed* = a resolution exists
+(Fixed, Won't Fix, Duplicate, Descoped…). The **resolution progress** chart is by
+month *created* — “of the defects raised in each month, how many are closed
+now” — because only defects created in the loaded period are fetched. The
+“latest month” card uses the last *complete* month, so a half-finished month
+doesn't look like a collapse.
 
 ---
 
 ## Bulk edit
 
-The **Details** tab has a checkbox per defect. Select any number (or “Select all
+The **Defect list** tab has a checkbox per defect. Select any number (or “Select all
 matching” to grab the whole filtered set), then **✎ Bulk edit selected**. Choose
 the field at edit time:
 
@@ -140,6 +213,7 @@ the field at edit time:
 | **Assigned Team** | Single-select; pick an existing value or type one (blank = clear). |
 | **Product Area** | Single-select; pick an existing value or type one (blank = clear). |
 | **Assignee** | Jira username (blank = unassign). |
+| **Add comment** | Posts the same comment to every selected defect (one per issue). Free-form multi-line text. |
 
 Every run shows a per-defect ✓/✗ result and is appended to **`bulk_edit_audit.log`**
 (local, git-ignored) with timestamp, field, value, key, and outcome.
@@ -157,6 +231,11 @@ Every run shows a per-defect ✓/✗ result and is appended to **`bulk_edit_audi
 
 ## Notes
 
+- **Large queries.** Jira refuses to page past 10,000 results (“Search limit
+  exceeded”). The backend works around this by continuing in date windows and
+  de-duplicating by issue key, so queries matching more than 10,000 issues still
+  load. A hard safety cap of 60,000 issues applies; if it is hit, a banner says
+  how many were loaded out of the total. Prefer a shorter period for speed.
 - Multi-value fields (Labels, Components, Team): a defect with several values is
   counted once per value, so those totals can exceed the defect count. The
   Breakdown tab flags this.
@@ -173,3 +252,56 @@ Every run shows a per-defect ✓/✗ result and is appended to **`bulk_edit_audi
   own Jira instance.
 - Custom-field ids and project keys are environment-specific and read from `.env`,
   not hard-coded.
+- **Run it on your own machine, with your own token.** The server listens on
+  `127.0.0.1` only and uses the single token from `.env` for every request —
+  there is no login screen. Anyone who can open `http://127.0.0.1:8730` on the
+  same computer (for example another user on a shared server or VDI) acts with
+  that token, including bulk-edit rights. So: each person runs their own copy
+  with their own Personal Access Token, and don't host it on a shared machine.
+- **Browser-based attacks are blocked.** The server rejects requests whose `Host`
+  or `Origin` isn't `127.0.0.1`/`localhost` on the dashboard port (stops DNS
+  rebinding and cross-site requests from other web pages), accepts only
+  JSON `POST`s, validates every issue key / field / operation, caps request size
+  (2 MB) and bulk edits (2,000 issues per run), and sends no-framing/no-sniff
+  headers.
+- **TLS to Jira.** By default the certificate check is relaxed so that internal
+  corporate CAs work out of the box. To enforce verification, set
+  `JIRA_CA_FILE=C:\path\to\your-company-ca.pem` in `.env`.
+- **Audit trail.** Every bulk edit writes a "batch start", one line per issue and
+  a "batch end" to `bulk_edit_audit.log`, stamped with the **server** time (so it
+  can't be altered from the browser) and the caller's address. A run that is
+  interrupted still leaves its start record behind.
+- **CSV exports** prefix cells that start with `= + - @` with an apostrophe so a
+  summary such as `=HYPERLINK(...)` can't run as a formula when opened in Excel.
+
+---
+
+## Printing and accessibility
+
+- **Print** (toolbar button, or Ctrl+P) hides the filter panel and controls and
+  always prints in light colours — even if you are in dark mode — with charts
+  scaled to the page. Choose *Landscape* for the widest charts.
+- **Keyboard:** Tab/Shift+Tab to move; ←/→ switches tabs; Enter/Space activates
+  cards, takeaways and column headings; Esc closes dialogs (focus returns to
+  where you were). Every chart has a *Table* view in its **View as** menu as a
+  screen-reader-friendly alternative.
+- **Dark mode** (◐ button) is remembered per browser. The layout works down to
+  phone width (tabs scroll sideways).
+- Known limit: the heat-map cells in **Compare** are mouse-only; use the
+  **Bars** or **Table** view there for keyboard use.
+
+---
+
+## Project files
+
+| File | Purpose |
+|------|---------|
+| `server.js` | Local Node backend: serves the dashboard, proxies Jira, bulk edit |
+| `jira_defect_dashboard.html` | The whole UI (single file, no dependencies) |
+| `run.bat` | Windows double-click launcher |
+| `.env.example` | Config template — copy to `.env` (never commit `.env`) |
+| `README.md` | This document (technical overview) |
+| `TEAM_SETUP_AND_USAGE_GUIDE.txt` | Step-by-step install and usage guide to hand to colleagues |
+| `TROUBLESHOOTING.md` | Common errors and fixes |
+| `SKILLS.md`, `.claude/commands/` | Optional Claude Code shortcuts (`/dashboard`, `/search`) |
+| `bulk_edit_audit.log` | Created at run time; local record of bulk edits (git-ignored) |

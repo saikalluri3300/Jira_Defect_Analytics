@@ -55,6 +55,7 @@ const JIRA_TOKEN = ENV.JIRA_TOKEN || '';
 const OE_RELEASE_FIELD_ID = ENV.OE_RELEASE_FIELD_ID || 'customfield_00000';
 const ASSIGNED_TEAM_FIELD_ID = ENV.ASSIGNED_TEAM_FIELD_ID || 'customfield_00001';
 const PRODUCT_AREA_FIELD_ID = ENV.PRODUCT_AREA_FIELD_ID || 'customfield_00002';
+const TEST_TYPE_FIELD_ID = ENV.TEST_TYPE_FIELD_ID || 'customfield_00003';
 const PORT = parseInt(ENV.DASHBOARD_PORT || '8730', 10);
 
 // Parse "KEY1:Name|KEY2:Name" into a clean project-key list for the default JQL.
@@ -72,7 +73,7 @@ const FIELDS = [
   'summary', 'project', 'issuetype', 'priority', 'status', 'resolution',
   'labels', 'components', 'fixVersions', 'versions', 'created', 'resolutiondate',
   'assignee', 'reporter', OE_RELEASE_FIELD_ID,
-  ASSIGNED_TEAM_FIELD_ID, PRODUCT_AREA_FIELD_ID,
+  ASSIGNED_TEAM_FIELD_ID, PRODUCT_AREA_FIELD_ID, TEST_TYPE_FIELD_ID,
 ];
 
 const FRIENDLY = {
@@ -83,9 +84,18 @@ const FRIENDLY = {
   assignee: 'Assignee', reporter: 'Reporter',
   [ASSIGNED_TEAM_FIELD_ID]: 'Assigned Team',
   [PRODUCT_AREA_FIELD_ID]: 'Product Area',
+  [TEST_TYPE_FIELD_ID]: 'Test Type',
 };
 
-/* ---------------- HTTPS helper (Jira Server/DC, self-signed cert) ---------------- */
+/* ---------------- HTTPS helper (Jira Server/DC, self-signed cert) ----------------
+ * By default certificate verification is OFF (the internal Jira certificate is not in Node's trust
+ * store) — this matches the original bot. To turn verification ON, set JIRA_CA_FILE in .env to the
+ * path of your company root/intermediate CA bundle (PEM). Strongly recommended for shared use. */
+let TLS_CA = null;
+if (ENV.JIRA_CA_FILE) {
+  try { TLS_CA = fs.readFileSync(path.resolve(HERE, ENV.JIRA_CA_FILE)); console.log('TLS verification ON (CA: ' + ENV.JIRA_CA_FILE + ')'); }
+  catch (e) { console.log('!! Could not read JIRA_CA_FILE (' + e.message + ') — continuing WITHOUT TLS verification'); }
+}
 function jiraRequest(method, apiPath, body) {
   return new Promise((resolve, reject) => {
     const u = new URL(JIRA_BASE_URL + apiPath);
@@ -100,7 +110,8 @@ function jiraRequest(method, apiPath, body) {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      rejectUnauthorized: false, // matches the bot's verify=False for the internal cert
+      rejectUnauthorized: Boolean(TLS_CA), // off unless JIRA_CA_FILE is set (see above)
+      ...(TLS_CA ? { ca: TLS_CA } : {}),
       timeout: 60000,
     };
     if (data) opts.headers['Content-Length'] = data.length;
@@ -130,14 +141,16 @@ function jiraRequest(method, apiPath, body) {
 let _fieldNames = null;
 async function fieldNameMap() {
   if (_fieldNames) return _fieldNames;
-  _fieldNames = {};
   try {
     const fields = await jiraRequest('GET', '/rest/api/2/field');
-    for (const f of fields) _fieldNames[f.id] = f.name || f.id;
+    const m = {};
+    for (const f of fields) m[f.id] = f.name || f.id;
+    _fieldNames = m;                       // only cache a successful lookup
+    return m;
   } catch (e) {
-    console.log('  (could not load field names: ' + e.message + ')');
+    console.log('  (could not load field names, will retry next request: ' + e.message + ')');
+    return {};
   }
-  return _fieldNames;
 }
 
 /* ---------------- normalize one issue into {Friendly Field: value|[values]} ---------------- */
@@ -171,21 +184,49 @@ function normalize(issue, names) {
  * maxTotal is a guard against runaway pulls. It is set high enough to cover the
  * full bug history; if a query genuinely exceeds it we report `truncated` so the
  * UI can warn the user that counts are incomplete (never truncate silently). */
-async function search(jql, maxTotal = 60000) {
+async function search(jql, maxTotal = 60000, shouldStop = () => false) {
   const names = await fieldNameMap();
   const issues = [];
   // Large page size minimizes sequential round-trips. Jira Server caps this at
   // jira.search.views.default.max (commonly 1000); it returns fewer if capped.
-  let start = 0; const page = 1000; let total = 0;
-  for (;;) {
-    const data = await jiraRequest('POST', '/rest/api/2/search', {
-      jql, startAt: start, maxResults: page, fields: FIELDS,
-    });
-    const batch = data.issues || [];
-    issues.push(...batch);
-    total = data.total || 0;
-    start += batch.length;
-    if (!batch.length || start >= total || start >= maxTotal) break;
+  const page = 1000; let total = 0;
+  // Jira's search platform rejects any request where startAt + maxResults > 10,000
+  // ("Search limit exceeded"). Within one query we therefore only page up to that cap;
+  // if the query matches more, we continue with a sliding `created <=` window
+  // (ordered by created DESC), re-querying up to the oldest-seen created date and
+  // de-duplicating by key. Overlap of one day absorbs timezone/minute-rounding edges.
+  const SEARCH_CAP = 10000;
+  const seen = new Set();
+  const runQuery = async (q) => {
+    let start = 0, qTotal = 0, added = 0;
+    for (;;) {
+      if (start + page > SEARCH_CAP || shouldStop()) break;
+      const data = await jiraRequest('POST', '/rest/api/2/search', {
+        jql: q, startAt: start, maxResults: page, fields: FIELDS,
+      });
+      const batch = data.issues || [];
+      qTotal = data.total || 0;
+      for (const i of batch) if (!seen.has(i.key)) { seen.add(i.key); issues.push(i); added++; }
+      start += batch.length;
+      if (!batch.length || start >= qTotal || issues.length >= maxTotal) break;
+    }
+    return { qTotal, added, start };
+  };
+
+  let r = await runQuery(jql);
+  total = r.qTotal;
+  if (r.qTotal > SEARCH_CAP && issues.length < maxTotal) {
+    const base = jql.replace(/\s+ORDER\s+BY\s+[\s\S]*$/i, '');
+    for (;;) {
+      if (shouldStop()) break;
+      const last = issues.reduce((m, i) => (!m || i.fields.created < m ? i.fields.created : m), '');
+      if (!last) break;
+      const d = new Date(last.slice(0, 16) + 'Z'); // local wall-clock portion of ISO stamp
+      d.setUTCDate(d.getUTCDate() + 1);
+      const to = d.toISOString().slice(0, 16).replace('T', ' ');
+      r = await runQuery(`(${base}) AND created <= "${to}" ORDER BY created DESC`);
+      if (r.added === 0 || r.start >= r.qTotal || issues.length >= maxTotal) break;
+    }
   }
   return {
     records: issues.map((i) => normalize(i, names)),
@@ -246,6 +287,8 @@ function buildEdit(field, op, value) {
     }
     case 'status':
       return { kind: 'transition', target: String(value).trim() };
+    case 'comment':
+      return { kind: 'comment', text: String(value == null ? '' : value) };
     default:
       throw new Error('Unsupported field: ' + field);
   }
@@ -268,56 +311,108 @@ async function applyTransition(key, target) {
   return match.to ? match.to.name : match.name;
 }
 
-// Append one line per attempted edit to a local audit log (never leaves the machine).
+// Append audit lines to a local log (never leaves the machine). Written as each edit happens, so a
+// crash or Ctrl+C mid-batch still leaves a record of what was already changed in Jira.
 function auditLog(entries) {
   const file = path.join(HERE, 'bulk_edit_audit.log');
-  const lines = entries.map((e) => JSON.stringify(e)).join('\n') + '\n';
-  try { fs.appendFileSync(file, lines); } catch (_) { /* best effort */ }
+  try { fs.appendFileSync(file, entries.map((e) => JSON.stringify(e)).join('\n') + '\n'); } catch (_) { /* best effort */ }
 }
 
-async function bulkEdit({ keys, field, op, value, stamp }) {
+const KEY_RE = /^[A-Za-z][A-Za-z0-9_]*-\d{1,9}$/;
+const MAX_BULK = 2000;
+const ALLOWED_FIELDS = new Set(['labels', 'priority', 'status', 'fixVersions', 'oeRelease', 'assignedTeam', 'productArea', 'assignee', 'comment']);
+const ALLOWED_OPS = new Set(['add', 'remove', 'replace']);
+function cleanKeys(keys, max) {
+  if (!Array.isArray(keys)) throw new Error('keys must be a list');
+  const out = [...new Set(keys.map((k) => String(k).trim()))];
+  if (out.some((k) => !KEY_RE.test(k))) throw new Error('One or more issue keys are not valid (expected e.g. ABC-123)');
+  if (out.length > max) throw new Error('Too many issues in one request (max ' + max + ')');
+  return out;
+}
+
+async function bulkEdit({ keys, field, op, value, stamp, remote }) {
+  const at = () => new Date().toISOString();
+  const base = { field, op: op || '', value, clientStamp: stamp || '', remote: remote || '' };
+  auditLog([{ ...base, at: at(), event: 'batch-start', count: keys.length }]);
   const results = [];
   for (const key of keys) {
+    let r;
     try {
       const edit = buildEdit(field, op, value);
       let detail;
       if (edit.kind === 'transition') {
         detail = await applyTransition(key, edit.target);
         detail = `status → ${detail}`;
+      } else if (edit.kind === 'comment') {
+        if (!edit.text.trim()) throw new Error('comment text is empty');
+        await jiraRequest('POST', `/rest/api/2/issue/${encodeURIComponent(key)}/comment`, { body: edit.text });
+        detail = 'comment added';
       } else {
         await jiraRequest('PUT', `/rest/api/2/issue/${encodeURIComponent(key)}`, edit.body);
         detail = 'updated';
       }
-      results.push({ key, ok: true, detail });
+      r = { key, ok: true, detail };
     } catch (e) {
-      results.push({ key, ok: false, error: e.message });
+      r = { key, ok: false, error: e.message };
     }
+    results.push(r);
+    auditLog([{ ...base, at: at(), event: 'edit', key: r.key, ok: r.ok, detail: r.detail || r.error || '' }]);
   }
-  auditLog(results.map((r) => ({
-    at: stamp || '', field, op: op || '', value, key: r.key,
-    ok: r.ok, detail: r.detail || r.error || '',
-  })));
+  auditLog([{ ...base, at: at(), event: 'batch-end', ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length }]);
   return results;
 }
 
 /* ---------------- HTTP server ---------------- */
+const MAX_BODY = 2 * 1024 * 1024;   // bytes
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let s = '';
-    req.setEncoding('utf8');
-    req.on('data', (c) => { s += c; if (s.length > 5e6) req.destroy(); });
-    req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(e); } });
-    req.on('error', reject);
+    const chunks = []; let size = 0, done = false;
+    const fail = (e) => { if (!done) { done = true; reject(e); } };
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) { fail(new Error('Request too large')); req.resume(); return; }   // drain, don't hang
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (done) return; done = true;
+      try { const s = Buffer.concat(chunks).toString('utf8'); resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(new Error('Body is not valid JSON')); }
+    });
+    req.on('error', fail);
   });
 }
 
 function send(res, code, body, ctype = 'application/json') {
   const data = Buffer.isBuffer(body) ? body : Buffer.from(body);
-  res.writeHead(code, { 'Content-Type': ctype, 'Content-Length': data.length });
+  res.writeHead(code, {
+    'Content-Type': ctype, 'Content-Length': data.length,
+    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'",   // the bulk-edit UI must not be framable
+  });
   res.end(data);
 }
 
+/* Only the dashboard itself, loaded from this machine's own address, may talk to the API.
+ * - Host must be 127.0.0.1:PORT or localhost:PORT  -> blocks DNS-rebinding pages
+ * - a browser-supplied Origin must be the same           -> blocks cross-site fetch/CSRF
+ * - POSTs must be application/json                       -> cross-site pages cannot send that without a
+ *                                                           CORS preflight, which this server never grants */
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
+function guard(req) {
+  if (!/^\/(?!\/)/.test(req.url || '')) return [400, 'bad request'];
+  if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) return [403, 'forbidden host'];
+  const origin = req.headers.origin;
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return [403, 'forbidden origin'];
+  const site = req.headers['sec-fetch-site'];
+  if (site && !['same-origin', 'none'].includes(site)) return [403, 'cross-site request blocked'];
+  if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return [415, 'content-type must be application/json'];
+  if (req.method !== 'GET' && req.method !== 'POST') return [405, 'method not allowed'];
+  return null;
+}
+
 const server = http.createServer(async (req, res) => {
+  const blocked = guard(req);
+  if (blocked) return send(res, blocked[0], JSON.stringify({ error: blocked[1] }));
   const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
   try {
     if (u.pathname === '/' || u.pathname === '/index.html') {
@@ -333,10 +428,11 @@ const server = http.createServer(async (req, res) => {
       }));
     }
     if (u.pathname === '/api/search') {
-      const jql = u.searchParams.get('jql') || DEFAULT_JQL;
+      const jql = (u.searchParams.get('jql') || DEFAULT_JQL).slice(0, 4000);
+      let gone = false; res.on('close', () => { if (!res.writableEnded) gone = true; });   // browser cancelled / navigated away
       const t0 = Date.now();
       try {
-        const { records, total, returned, truncated } = await search(jql);
+        const { records, total, returned, truncated } = await search(jql, 60000, () => gone);
         return send(res, 200, JSON.stringify({
           records, total, returned, truncated,
           elapsed: ((Date.now() - t0) / 1000).toFixed(1), jql,
@@ -348,8 +444,7 @@ const server = http.createServer(async (req, res) => {
     // Common transitions across the selected issues (for the Status dropdown).
     if (u.pathname === '/api/transitions' && req.method === 'POST') {
       try {
-        const { keys = [] } = await readBody(req);
-        const sample = keys.slice(0, 25); // sample to keep it fast
+        const sample = cleanKeys((await readBody(req)).keys || [], 5000).slice(0, 25); // sample to keep it fast
         const counts = {};
         for (const key of sample) {
           const data = await jiraRequest('GET',
@@ -370,10 +465,14 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/bulk-edit' && req.method === 'POST') {
       try {
         const body = await readBody(req);
-        const { keys = [], field, op, value } = body;
+        const { field, op, value } = body;
+        const keys = cleanKeys(body.keys, MAX_BULK);
         if (!keys.length) throw new Error('No issues selected');
-        if (!field) throw new Error('No field specified');
-        const results = await bulkEdit({ keys, field, op, value, stamp: body.stamp });
+        if (!ALLOWED_FIELDS.has(field)) throw new Error('Unsupported field');
+        if (op != null && op !== '' && !ALLOWED_OPS.has(op)) throw new Error('Unsupported mode');
+        if (value != null && typeof value !== 'string' && !Array.isArray(value)) throw new Error('Invalid value');
+        if (String(value || '').length > 20000) throw new Error('Value too long');
+        const results = await bulkEdit({ keys, field, op, value, stamp: String(body.stamp || '').slice(0, 40), remote: req.socket.remoteAddress });
         const ok = results.filter((r) => r.ok).length;
         return send(res, 200, JSON.stringify({
           results, ok, failed: results.length - ok, total: results.length,
@@ -401,6 +500,15 @@ if (!(JIRA_BASE_URL && JIRA_TOKEN)) {
   console.log('          and: ' + BOT_ENV);
   console.log('   Add them to a .env, then re-run.');
 }
+process.on('unhandledRejection', (e) => console.log('  (ignored unhandled rejection: ' + (e && e.message || e) + ')'));
+process.on('uncaughtException', (e) => console.log('  (ignored uncaught error: ' + (e && e.message || e) + ')'));
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.log(`Port ${PORT} is already in use — the dashboard is probably already running. Open ${url}`);
+    process.exit(1);
+  }
+  throw e;
+});
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Jira Defect Analytics running at ${url}`);
   console.log(`  Jira:        ${JIRA_BASE_URL || '(not set)'}`);
