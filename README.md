@@ -40,8 +40,8 @@ Deliberately minimal — **zero dependencies, no build step, no install beyond N
 ## Quick start
 
 ```bash
-git clone https://github.com/saikalluri777/Jira-Defect-Analytics.git
-cd Jira-Defect-Analytics
+git clone https://github.com/saikalluri3300/Jira_Defect_Analytics.git
+cd Jira_Defect_Analytics
 cp .env.example .env        # then edit .env with your Jira host, token, field ids
 node server.js              # or double-click run.bat
 ```
