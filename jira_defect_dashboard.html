@@ -698,7 +698,7 @@ function monthLabel(key){ const [y,mo] = key.split('-'); return MONL[+mo-1] + ' 
 const TEXT_RE = /summary|description|comment|^issue id$|^id$|url|attachment|epic link|parent|estimate|time spent|σ|watchers|votes|^updated|^resolved|^due|last viewed|environment|log work/i;
 // Fields that must always be offered as filters/dimensions, even when they have
 // more distinct values than the usual auto-detection cap (people fields, Test Type).
-const FORCE_DIM = /^(assignee|reporter|test type)$/i;
+const FORCE_DIM = /^(assignee|reporter|test type|root cause)$/i;
 const MULTI_NAMES = /^(labels?|components?|component\/s|fix version\/s|affects version\/s|sprint|fixversion|linked issues)$/i;
 const cleanName = n => n.replace(/^Custom field \(/,'').replace(/\)$/,'').trim();
 
@@ -1469,6 +1469,7 @@ function renderDetails(){
     {id:'Priority', f:pickDim(['Priority'])}, {id:'Status', f:pickDim(['Status'])},
     {id:'Resolution', f:fn(/^resolution$/i)}, {id:'Assigned Team', f:pickDim(['Assigned Team'])},
     {id:'Assignee', f:pickDim(['Assignee'])}, {id:'Product Area', f:pickDim(['Product Area'])},
+    {id:'Root Cause', f:pickDim(['Root Cause'])},
     {id:'Created', f:S.createdField}, {id:'Age', f:S.createdField}
   ].filter(c=>c.f);
   const ds = S.detSort;
@@ -1536,7 +1537,7 @@ function renderSelBar(){
 }
 
 /* ----------------------------- filters sidebar ----------------------------- */
-const FILTER_ORDER = ['Project','Issue Type','Status','Priority','Assigned Team','Assignee','Product Area','Resolution','Labels','OE Release','Fix Version/s','Components','Test Type','Reporter'];
+const FILTER_ORDER = ['Project','Issue Type','Status','Priority','Assigned Team','Assignee','Product Area','Root Cause','Resolution','Labels','OE Release','Fix Version/s','Components','Test Type','Reporter'];
 const OPEN_BY_DEFAULT = new Set(['Status','Priority','Assigned Team']);
 function buildFilterUI(){
   const mf = $('monthFrom'), mt = $('monthTo');
@@ -2076,7 +2077,7 @@ function wireStatic(){
   $('exportDetails').onclick = ()=>{
     renderDetails(); const recs = S.detFiltered || getFiltered();
     const cols = [S.keyField, S.summaryField, pickDim(['Project','Project name']), S.fields.find(f=>/^issue type$/i.test(f.name))?.name, pickDim(['Priority']), pickDim(['Status']),
-      S.resolutionField, pickDim(['Assigned Team']), pickDim(['Assignee']), pickDim(['Product Area']), pickDim(['Labels','Label']), S.createdField, S.resolvedField].filter(Boolean);
+      S.resolutionField, pickDim(['Assigned Team']), pickDim(['Assignee']), pickDim(['Product Area']), pickDim(['Root Cause']), pickDim(['Labels','Label']), S.createdField, S.resolvedField].filter(Boolean);
     downloadCSV('defects_filtered.csv', [[...cols.map(cleanName), 'Created Month'], ...recs.map(r=>[...cols.map(c=>rawValues(r, c).join(' ')), r.__month || ''])]);
   };
 

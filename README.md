@@ -2,7 +2,7 @@
 
 Interactive dashboard for analysing defects from Jira — Bugs by default, but any
 mix of issue types (Story, Task, Epic, Test…) — counts by **month, team, project,
-issue type, OE Release, labels, priority, status, assigned team, product area** and
+issue type, OE Release, labels, priority, status, assigned team, product area, root cause** and
 any other field, with headline numbers, plain-English takeaways, a compare
 heat-map, drill-down, CSV export, and **bulk editing** straight back into Jira.
 
@@ -79,7 +79,7 @@ Jira** any time to re-pull the latest (your filters are kept).
      English, monthly chart (split by any field, with a table view), resolution
      progress by month created, and top contributors.
    - **Breakdown** — count by Project / Team / Priority / Status / OE Release /
-     Labels / Assigned Team / Product Area / etc.
+     Labels / Assigned Team / Product Area / Root Cause / etc.
    - **Compare** — heat-map of any two fields (e.g. Team × Priority); click a
      cell to jump to those defects.
    - **Defect list** — the actual tickets: sortable, searchable, paged, with
@@ -132,6 +132,7 @@ instance.
 | `OE_RELEASE_FIELD_ID` | custom field id for OE Release (e.g. `customfield_xxxxx`) |
 | `ASSIGNED_TEAM_FIELD_ID` | optional — custom field id for Assigned Team |
 | `PRODUCT_AREA_FIELD_ID` | optional — custom field id for Product Area |
+| `ROOT_CAUSE_FIELD_ID` | optional — custom field id for Root Cause; if blank, the server finds the field by its name ("Root Cause") |
 | `DASHBOARD_PORT` | optional, defaults to `8730` |
 | `JIRA_CA_FILE` | optional — path to your company CA `.pem` to enforce TLS verification |
 
@@ -186,7 +187,14 @@ issuetype = Bug AND priority in ("P1 Blocker","P2 Critical") AND status != Done
 - **Compare** — heat-mapped matrix of any two fields (e.g. Team × Priority), with
   a swap button; click a cell to see those defects.
 - **Defect list** — the matching defects: sortable, searchable, paged, clickable
-  Jira links, and checkboxes for bulk edit.
+  Jira links, and checkboxes for bulk edit. Includes a **Root Cause** column
+  (also in the CSV export).
+
+**Root Cause.** Available as a sidebar filter, a Breakdown / Compare / monthly-chart
+dimension (e.g. Root Cause × Team) and a Defect-list column. The server locates the
+field by its name ("Root Cause") on first load — set `ROOT_CAUSE_FIELD_ID` only if
+your Jira names it differently. It is read-only in the dashboard (not a bulk-edit
+field).
 
 **Definitions.** *Open* = no resolution set yet; *Closed* = a resolution exists
 (Fixed, Won't Fix, Duplicate, Descoped…). The **resolution progress** chart is by

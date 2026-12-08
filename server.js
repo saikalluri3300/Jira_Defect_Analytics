@@ -56,6 +56,9 @@ const OE_RELEASE_FIELD_ID = ENV.OE_RELEASE_FIELD_ID || 'customfield_00000';
 const ASSIGNED_TEAM_FIELD_ID = ENV.ASSIGNED_TEAM_FIELD_ID || 'customfield_00001';
 const PRODUCT_AREA_FIELD_ID = ENV.PRODUCT_AREA_FIELD_ID || 'customfield_00002';
 const TEST_TYPE_FIELD_ID = ENV.TEST_TYPE_FIELD_ID || 'customfield_00003';
+// Root Cause: optional in .env. If left blank, the id is looked up by the field's display name
+// ("Root Cause") from Jira's field list on the first search (see resolveRootCauseField()).
+let ROOT_CAUSE_FIELD_ID = ENV.ROOT_CAUSE_FIELD_ID || '';
 const PORT = parseInt(ENV.DASHBOARD_PORT || '8730', 10);
 
 // Parse "KEY1:Name|KEY2:Name" into a clean project-key list for the default JQL.
@@ -153,6 +156,15 @@ async function fieldNameMap() {
   }
 }
 
+// Find the Root Cause custom field by display name when ROOT_CAUSE_FIELD_ID isn't set in .env.
+// Only runs after a successful field lookup (names is {} on failure, so we retry next search).
+function resolveRootCauseField(names) {
+  if (ROOT_CAUSE_FIELD_ID) return;
+  const id = Object.keys(names).find((k) => k.startsWith('customfield_') && /^root\s*cause$/i.test(names[k]));
+  if (id) { ROOT_CAUSE_FIELD_ID = id; console.log('  Root Cause field auto-detected: ' + id); }
+  else if (Object.keys(names).length) console.log('  (no field named "Root Cause" found - set ROOT_CAUSE_FIELD_ID in .env if it has another name)');
+}
+
 /* ---------------- normalize one issue into {Friendly Field: value|[values]} ---------------- */
 function scalar(v) {
   if (v && typeof v === 'object') {
@@ -171,7 +183,7 @@ function normalize(issue, names) {
   for (const fid in f) {
     const raw = f[fid];
     if (raw == null || (Array.isArray(raw) && raw.length === 0) || raw === '') continue;
-    const label = FRIENDLY[fid] || names[fid] || fid;
+    const label = fid === ROOT_CAUSE_FIELD_ID ? 'Root Cause' : (FRIENDLY[fid] || names[fid] || fid);
     // Project: show "Full Name (KEY)", e.g. "ITMP Australia ... (AALDI)".
     out[label] = fid === 'project'
       ? (raw.name && raw.key ? `${raw.name} (${raw.key})` : (raw.key || raw.name || val(raw)))
@@ -186,6 +198,8 @@ function normalize(issue, names) {
  * UI can warn the user that counts are incomplete (never truncate silently). */
 async function search(jql, maxTotal = 60000, shouldStop = () => false) {
   const names = await fieldNameMap();
+  resolveRootCauseField(names);
+  const fields = ROOT_CAUSE_FIELD_ID ? [...FIELDS, ROOT_CAUSE_FIELD_ID] : FIELDS;
   const issues = [];
   // Large page size minimizes sequential round-trips. Jira Server caps this at
   // jira.search.views.default.max (commonly 1000); it returns fewer if capped.
@@ -202,7 +216,7 @@ async function search(jql, maxTotal = 60000, shouldStop = () => false) {
     for (;;) {
       if (start + page > SEARCH_CAP || shouldStop()) break;
       const data = await jiraRequest('POST', '/rest/api/2/search', {
-        jql: q, startAt: start, maxResults: page, fields: FIELDS,
+        jql: q, startAt: start, maxResults: page, fields,
       });
       const batch = data.issues || [];
       qTotal = data.total || 0;

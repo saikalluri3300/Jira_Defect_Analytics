@@ -37,6 +37,9 @@ steps in order.
     keyboard support, works on narrow / phone-width screens.
   * Safer: the local server now refuses requests from other web pages, checks
     every bulk edit, and keeps a tamper-resistant audit log (see Part I).
+  * NEW: "Root Cause" is now a filter, a Breakdown/Compare dimension and a
+    column in the Defect list and CSV export. Nothing extra to set up - the
+    tool finds the field by name (optionally set ROOT_CAUSE_FIELD_ID in .env).
   * Still included: filter by Assignee, Reporter, Test Type; bulk edit
     including "Add comment".
 
